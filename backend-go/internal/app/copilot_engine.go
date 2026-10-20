@@ -584,13 +584,7 @@ func (e *CopilotEngine) createSession(ctx context.Context, id, wd string) (*copi
 	if client == nil {
 		return nil, errors.New("Copilot client not started")
 	}
-	session, err := client.CreateSession(ctx, &copilot.SessionConfig{
-		Tools:               BuildTools(wd),
-		SystemMessage:       systemMessage(),
-		OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-		WorkingDirectory:    wd,
-		Streaming:           copilot.Bool(true),
-	})
+	session, err := client.CreateSession(ctx, sessionConfig(id, wd))
 	if err != nil {
 		return nil, err
 	}
@@ -607,13 +601,7 @@ func (e *CopilotEngine) resumeSession(ctx context.Context, id, sdkID, wd string)
 	if client == nil {
 		return nil, errors.New("Copilot client not started")
 	}
-	session, err := client.ResumeSession(ctx, sdkID, &copilot.ResumeSessionConfig{
-		Tools:               BuildTools(wd),
-		SystemMessage:       systemMessage(),
-		OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-		WorkingDirectory:    wd,
-		Streaming:           copilot.Bool(true),
-	})
+	session, err := client.ResumeSession(ctx, sdkID, resumeConfig(id, wd))
 	if err != nil {
 		return nil, err
 	}

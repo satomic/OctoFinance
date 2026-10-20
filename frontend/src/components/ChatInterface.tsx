@@ -146,6 +146,7 @@ export function ChatInterface({ messages, isLoading, sendMessage, abort, clearMe
         )}
         <select
           className="chat-model-select"
+          data-help-anchor="chat/model"
           value={model}
           onChange={(e) => ui.patch({ chatModel: e.target.value })}
           disabled={isLoading}
@@ -158,6 +159,7 @@ export function ChatInterface({ messages, isLoading, sendMessage, abort, clearMe
         </select>
         <button
           className={`clear-btn prompt-library-toggle ${libraryOpen ? "active" : ""}`}
+          data-help-anchor="chat/prompts"
           onClick={() => {
             if (!libraryOpen) library.reload();
             setLibraryOpen((open) => !open);

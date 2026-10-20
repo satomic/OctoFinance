@@ -27,48 +27,56 @@ export function UnifiedDashboard({ refreshKey }: Props) {
         <div className="view-toggle">
           <button
             className={`btn btn-small btn-toggle ${tab === "metrics" ? "btn-toggle-active" : ""}`}
+            data-help-anchor="dashboard/metrics"
             onClick={() => setTab("metrics")}
           >
             {t("nav.dashMetrics")}
           </button>
           <button
             className={`btn btn-small btn-toggle ${tab === "ai" ? "btn-toggle-active" : ""}`}
+            data-help-anchor="dashboard/ai"
             onClick={() => setTab("ai")}
           >
             {t("csvDash.tabs.ai")}
           </button>
           <button
             className={`btn btn-small btn-toggle ${tab === "usage" ? "btn-toggle-active" : ""}`}
+            data-help-anchor="dashboard/usage"
             onClick={() => setTab("usage")}
           >
             {t("csvDash.tabs.usage")}
           </button>
           <button
             className={`btn btn-small btn-toggle ${tab === "costcenter" ? "btn-toggle-active" : ""}`}
+            data-help-anchor="dashboard/costcenter"
             onClick={() => setTab("costcenter")}
           >
             {t("ccDash.tab")}
           </button>
           <button
             className={`btn btn-small btn-toggle ${tab === "unassigned" ? "btn-toggle-active" : ""}`}
+            data-help-anchor="dashboard/unassigned"
             onClick={() => setTab("unassigned")}
           >
             {t("ccUnassigned.tab")}
           </button>
           <button
             className={`btn btn-small btn-toggle ${tab === "entteams" ? "btn-toggle-active" : ""}`}
+            data-help-anchor="dashboard/entteams"
             onClick={() => setTab("entteams")}
           >
             {t("etDash.tab")}
           </button>
           <button
             className={`btn btn-small btn-toggle ${tab === "budgets" ? "btn-toggle-active" : ""}`}
+            data-help-anchor="dashboard/budgets"
             onClick={() => setTab("budgets")}
           >
             {t("budgetsDash.tab")}
           </button>
           <button
             className={`btn btn-small btn-toggle ${tab === "requests" ? "btn-toggle-active" : ""}`}
+            data-help-anchor="dashboard/requests"
             onClick={() => setTab("requests")}
           >
             {t("budgetReq.tab")}

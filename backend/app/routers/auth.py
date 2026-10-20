@@ -59,6 +59,7 @@ NON_ADMIN_PATH_PREFIXES = (
     "/api/auth/",
     "/api/me/",
     "/api/budget-requests",
+    "/api/help/",
 )
 
 # Admin-only endpoints that live under an otherwise non-admin prefix.

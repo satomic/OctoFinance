@@ -124,7 +124,7 @@ export function ConsolePanel({ entries, onClose, onClear }: Props) {
   }, []);
 
   return (
-    <div className="console-panel" style={{ height }}>
+    <div className="console-panel" style={{ height }} data-help-anchor="console">
       <div className="console-resizer" onMouseDown={onResizeMouseDown} />
       <div className="console-header">
         <div className="console-header-left">

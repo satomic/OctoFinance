@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useI18n } from "../contexts/I18nContext";
 import { useUIState } from "../contexts/UIStateContext";
 import { MyDashboard } from "./MyDashboard";
@@ -7,6 +7,8 @@ import { PeriodToggle } from "./PeriodToggle";
 import { SourceCodeLink } from "./SourceCodeLink";
 import { UserMenu } from "./UserMenu";
 import { OwnerCostCenterDashboard } from "./OwnerCostCenterDashboard";
+import { HelpAssistant } from "./HelpAssistant";
+import { flashAnchor, useNavigationHandler } from "../help/helpNavigation";
 import type { AuthUser, OwnedCostCenter, UpdateInfo } from "../types";
 
 interface Props {
@@ -49,6 +51,31 @@ export function UserPortal({ user, version, update, onLogout }: Props) {
 
   const selectedCenter = ownedCenters.find((center) => JSON.stringify([center.enterprise, center.id]) === selectedRole);
 
+  // Links from the help assistant (and #/... URL hashes)
+  useNavigationHandler(useCallback((path: string[]) => {
+    const [section, item = ""] = path;
+    if (section === "me" && (item === "usage" || item === "budget")) {
+      setSelectedRole("");
+      setTab(item);
+      flashAnchor(`me/${item}`);
+      return true;
+    }
+    if (section === "me" && item === "role") {
+      if (ownedCenters.length === 0) return false;
+      flashAnchor("me/role");
+      return true;
+    }
+    if ((section === "toolbar" && (item === "period" || item === "feedback")) || section === "user-menu") {
+      flashAnchor(path.join("/"));
+      return true;
+    }
+    return false;
+  }, [ownedCenters.length]));
+
+  const helpPage = selectedCenter
+    ? `Cost center owner view: ${selectedCenter.name} (${selectedCenter.enterprise})`
+    : tab === "usage" ? "My Usage" : "Budget Requests";
+
   return (
     <div className="app">
       <div className="status-bar">
@@ -61,6 +88,7 @@ export function UserPortal({ user, version, update, onLogout }: Props) {
         <div className="status-right">
           {ownedCenters.length > 0 && <select
             className="cc-native-select cc-role-select"
+            data-help-anchor="me/role"
             aria-label={t("ccOwner.switchRole")}
             value={selectedCenter ? selectedRole : ""}
             onChange={(event) => setSelectedRole(event.target.value)}
@@ -72,12 +100,14 @@ export function UserPortal({ user, version, update, onLogout }: Props) {
           {!selectedCenter && <div className="view-toggle">
             <button
               className={`btn btn-small btn-toggle ${tab === "usage" ? "btn-toggle-active" : ""}`}
+              data-help-anchor="me/usage"
               onClick={() => setTab("usage")}
             >
               {t("me.tabUsage")}
             </button>
             <button
               className={`btn btn-small btn-toggle ${tab === "budget" ? "btn-toggle-active" : ""}`}
+              data-help-anchor="me/budget"
               onClick={() => setTab("budget")}
             >
               {t("me.tabBudget")}
@@ -86,6 +116,7 @@ export function UserPortal({ user, version, update, onLogout }: Props) {
           <SourceCodeLink update={update} />
           <a
             className="btn btn-small btn-link-icon"
+            data-help-anchor="toolbar/feedback"
             href="https://github.com/satomic/OctoFinance/issues/new"
             target="_blank"
             rel="noopener noreferrer"
@@ -108,6 +139,7 @@ export function UserPortal({ user, version, update, onLogout }: Props) {
           </div>
         </main>
       </div>
+      <HelpAssistant isAdmin={false} page={helpPage} />
     </div>
   );
 }

@@ -104,6 +104,8 @@ RUN if [ "${TARGETARCH}" = "${BUILDARCH}" ]; then copilot --version; fi
 
 # Application code + built frontend
 COPY backend/ /app/backend/
+# Product guide the in-app help assistant answers from
+COPY docs/assistant/ /app/docs/assistant/
 COPY --from=frontend /build/dist /app/frontend/dist/
 
 # Non-root user; /app/data holds all runtime state (PATs, auth, synced data, sessions)

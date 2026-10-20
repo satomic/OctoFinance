@@ -26,7 +26,7 @@ var authPublicPaths = map[string]bool{
 }
 
 // nonAdminPathPrefixes are reachable by any authenticated user.
-var nonAdminPathPrefixes = []string{"/api/auth/", "/api/me/", "/api/budget-requests"}
+var nonAdminPathPrefixes = []string{"/api/auth/", "/api/me/", "/api/budget-requests", "/api/help/"}
 
 // adminOnlyPaths live under an otherwise non-admin prefix.
 var adminOnlyPaths = map[string]bool{"/api/auth/github/config": true}

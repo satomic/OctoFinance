@@ -157,7 +157,7 @@ export function PATSettingsModal({ onClose, onPATChange }: Props) {
         </div>
 
         <div className="settings-modal-body">
-          <h3>{t("settings.pats")}</h3>
+          <h3 data-help-anchor="settings/pats">{t("settings.pats")}</h3>
 
           {error && (
             <div className="settings-error">
@@ -263,7 +263,7 @@ export function PATSettingsModal({ onClose, onPATChange }: Props) {
             ))}
           </div>
 
-          <div className="pat-form">
+          <div className="pat-form" data-help-anchor="settings/add-pat">
             <h4>{t("settings.addPat")}</h4>
             <div className="pat-form-row">
               <label>{t("settings.patLabel")}</label>
@@ -331,7 +331,7 @@ export function PATSettingsModal({ onClose, onPATChange }: Props) {
           <CopilotChatSettings />
 
           {/* Sync Settings */}
-          <div className="sync-settings">
+          <div className="sync-settings" data-help-anchor="settings/sync">
             <h3>{t("settings.syncSettings")}</h3>
 
             <div className="sync-setting-row">
@@ -378,7 +378,7 @@ export function PATSettingsModal({ onClose, onPATChange }: Props) {
           </div>
 
           {/* CSV Fetch Settings — these apply only to the Fetch CSV button */}
-          <div className="sync-settings">
+          <div className="sync-settings" data-help-anchor="settings/csv">
             <h3>{t("settings.csvFetchSettings")}</h3>
 
             <div className="sync-setting-row">

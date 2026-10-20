@@ -205,7 +205,7 @@ export function StatusBar({ consoleOpen, onToggleConsole, onPATChange, syncing =
         >
           {t("console.title")}
         </button>
-        <button className="btn btn-small" onClick={handleSync} disabled={syncing}>
+        <button className="btn btn-small" onClick={handleSync} disabled={syncing} data-help-anchor="toolbar/sync">
           {syncing ? t("status.syncing") : t("status.syncData")}
         </button>
         <div className="csv-upload-group">
@@ -213,6 +213,7 @@ export function StatusBar({ consoleOpen, onToggleConsole, onPATChange, syncing =
             className="btn btn-small"
             onClick={handleCsvFetch}
             disabled={csvFetching || syncing}
+            data-help-anchor="toolbar/fetch-csv"
             title={t("dashboard.fetchCsvHint")}
           >
             {csvFetching
@@ -224,6 +225,7 @@ export function StatusBar({ consoleOpen, onToggleConsole, onPATChange, syncing =
             className="btn btn-small"
             onClick={() => fileInputRef.current?.click()}
             disabled={csvUploading}
+            data-help-anchor="toolbar/upload-csv"
             title={t("dashboard.uploadCsvHint")}
           >
             {csvUploading ? t("dashboard.csvUploading") : t("dashboard.uploadCsv")}
@@ -247,6 +249,7 @@ export function StatusBar({ consoleOpen, onToggleConsole, onPATChange, syncing =
         <SourceCodeLink update={health?.update} />
         <a
           className="btn btn-small btn-link-icon"
+          data-help-anchor="toolbar/feedback"
           href="https://github.com/satomic/OctoFinance/issues/new"
           target="_blank"
           rel="noopener noreferrer"

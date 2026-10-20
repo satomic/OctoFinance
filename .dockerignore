@@ -28,6 +28,9 @@ tmp
 samples
 *.md
 !backend/**/*.md
+# The in-app help assistant reads its product guide at runtime
+!docs/assistant/
+!docs/assistant/*.md
 
 # IDE / OS
 .vscode

@@ -273,6 +273,9 @@ def _build_tools_for_session(self, working_directory):
 | File | Purpose |
 |------|---------|
 | `backend/app/services/copilot_engine.py` | SDK client, session management, system prompt |
+| `docs/assistant/octofinance-help-guide.md` | System prompt of the floating help assistant (both backends read it; edit it when UI features or navigation change) |
+| `backend/app/services/help_assistant.py` | Help assistant sessions (`help:` prefix, no tools); route in `routers/help.py` (`/api/help/*`, open to every signed-in user) |
+| `frontend/src/help/helpNavigation.ts` | `#/section/item` navigation links used by the help assistant; targets are elements marked `data-help-anchor` |
 | `backend/app/tools/*.py` | All 44 custom tools |
 | `backend/app/routers/auth.py` | Local login + GitHub OAuth SSO, role helpers |
 | `backend/app/routers/me.py` | Per-user ("me") data — a regular user's own usage/budget |

@@ -77,7 +77,7 @@ export function GithubSSOSettings() {
   const defaultCallback = `${window.location.origin}/api/auth/github/callback`;
 
   return (
-    <div className="sync-settings">
+    <div className="sync-settings" data-help-anchor="settings/sso">
       <h3>{t("settings.ssoTitle")}</h3>
       <p className="pat-form-hint">{t("settings.ssoHint")}</p>
 

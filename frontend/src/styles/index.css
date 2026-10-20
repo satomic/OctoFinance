@@ -4389,3 +4389,325 @@ th.th-sorted .th-sort-arrow {
   line-height: 1.4;
   color: var(--text-muted);
 }
+
+/* ============================
+   Help assistant (floating, bottom-right)
+   ============================ */
+
+/* Sits above the chat input bar so it never covers the Send button */
+.help-launcher {
+  position: fixed;
+  right: 20px;
+  bottom: 88px;
+  z-index: 1500;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: none;
+  background: var(--accent);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+  transition: background 0.15s, transform 0.15s;
+}
+
+.help-launcher:hover {
+  background: var(--accent-hover);
+  transform: translateY(-1px);
+}
+
+.help-launcher:focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 2px;
+}
+
+.help-launcher-close {
+  font-size: 26px;
+  line-height: 1;
+}
+
+.help-panel {
+  position: fixed;
+  right: 20px;
+  bottom: 148px;
+  z-index: 1500;
+  width: min(400px, calc(100vw - 32px));
+  height: min(600px, calc(100vh - 200px));
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+}
+
+.help-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-tertiary);
+}
+
+.help-panel-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.help-panel-title svg {
+  color: var(--accent);
+}
+
+.help-panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.help-header-btn {
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.help-header-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--text-secondary);
+}
+
+.help-close-btn {
+  border-color: transparent;
+  font-size: 18px;
+  line-height: 1;
+  padding: 2px 6px;
+}
+
+.help-messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--bg-primary);
+}
+
+.help-empty {
+  margin: auto 0;
+  text-align: center;
+  padding: 8px 4px;
+}
+
+.help-empty-title {
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.help-empty-text {
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin-bottom: 14px;
+}
+
+.help-suggestions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.help-suggestion {
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.help-suggestion:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.help-msg {
+  max-width: 92%;
+  padding: 8px 11px;
+  border-radius: var(--radius);
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.help-msg-user {
+  align-self: flex-end;
+  background: var(--user-bubble);
+  white-space: pre-wrap;
+}
+
+.help-msg-assistant {
+  align-self: flex-start;
+  background: var(--assistant-bubble);
+  border: 1px solid var(--border);
+}
+
+.help-msg-error {
+  border-color: var(--danger);
+}
+
+.help-msg-assistant p,
+.help-msg-assistant ul,
+.help-msg-assistant ol,
+.help-msg-assistant table,
+.help-msg-assistant pre {
+  margin: 0 0 8px;
+}
+
+.help-msg-assistant > :last-child {
+  margin-bottom: 0;
+}
+
+.help-msg-assistant ul,
+.help-msg-assistant ol {
+  padding-left: 20px;
+}
+
+.help-msg-assistant code {
+  font-size: 12px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--code-bg);
+  border: 1px solid var(--code-border);
+}
+
+.help-msg-assistant pre {
+  overflow-x: auto;
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--code-bg);
+  border: 1px solid var(--code-border);
+}
+
+.help-msg-assistant pre code {
+  border: none;
+  padding: 0;
+}
+
+.help-msg-assistant table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.help-msg-assistant th,
+.help-msg-assistant td {
+  border: 1px solid var(--border);
+  padding: 3px 6px;
+  text-align: left;
+}
+
+.help-msg-assistant a {
+  color: var(--link-color);
+}
+
+/* In-app navigation links rendered as small chips */
+.help-msg-assistant a.help-nav-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  text-decoration: none;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.help-msg-assistant a.help-nav-link:hover {
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+}
+
+.help-nav-link-icon {
+  font-size: 10px;
+}
+
+.help-notice {
+  padding: 6px 12px;
+  font-size: 12px;
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 12%, transparent);
+  border-top: 1px solid var(--border);
+}
+
+.help-input-area {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 10px 12px 6px;
+  border-top: 1px solid var(--border);
+}
+
+.help-input {
+  flex: 1;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-family: inherit;
+  resize: none;
+  outline: none;
+  max-height: 120px;
+}
+
+.help-input:focus {
+  border-color: var(--accent);
+}
+
+.help-send-btn {
+  min-height: 36px;
+  padding: 8px 14px;
+  font-size: 13px;
+}
+
+.help-footnote {
+  padding: 0 12px 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* Target of a help link: pulse an outline around it for a moment */
+.help-anchor-flash {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  animation: help-anchor-pulse 0.85s ease-in-out 3;
+}
+
+@keyframes help-anchor-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 transparent; }
+  50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 40%, transparent); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .help-anchor-flash { animation: none; }
+  .help-launcher { transition: none; }
+}

@@ -70,7 +70,7 @@ export function CopilotChatSettings() {
   const config = data?.config;
 
   return (
-    <div className="sync-settings">
+    <div className="sync-settings" data-help-anchor="settings/chat">
       <h3>{t("settings.chatTitle")}</h3>
       <p className="pat-form-hint">{t("settings.chatHint")}</p>
 

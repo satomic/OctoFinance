@@ -16,6 +16,8 @@ import { ActionPanel } from "./components/ActionPanel";
 import { StatusBar } from "./components/StatusBar";
 import { LoginPage } from "./components/LoginPage";
 import { UserPortal } from "./components/UserPortal";
+import { HelpAssistant } from "./components/HelpAssistant";
+import { flashAnchor, useNavigationHandler } from "./help/helpNavigation";
 import type { AuthStatus, AuthUser, Recommendation } from "./types";
 import "./styles/index.css";
 
@@ -23,7 +25,22 @@ const MIN_SIDEBAR = 240;
 const MAX_SIDEBAR = 600;
 const MIN_PANEL = 80;
 
+// English names of the dashboard tabs, given to the help assistant as context
+const DASHBOARD_TAB_NAMES = {
+  metrics: "Usage Metrics",
+  ai: "AI Usage",
+  usage: "Usage Report",
+  costcenter: "Cost Centers",
+  unassigned: "Unassigned Users",
+  entteams: "Enterprise Teams",
+  budgets: "Budgets",
+  requests: "Requests",
+} as const;
+type DashboardTab = keyof typeof DASHBOARD_TAB_NAMES;
+const SIDEBAR_PANELS = ["overview", "organizations", "sessions", "actions"];
+
 interface SidebarPanelProps {
+  anchor: string;
   title: string;
   collapsed: boolean;
   onToggle: () => void;
@@ -33,7 +50,7 @@ interface SidebarPanelProps {
   panelRef?: (el: HTMLDivElement | null) => void;
 }
 
-function SidebarPanel({ title, collapsed, onToggle, extra, children, height, panelRef }: SidebarPanelProps) {
+function SidebarPanel({ anchor, title, collapsed, onToggle, extra, children, height, panelRef }: SidebarPanelProps) {
   // A dragged panel is pinned to its height; the rest share the leftover space.
   const style = collapsed
     ? undefined
@@ -46,7 +63,7 @@ function SidebarPanel({ title, collapsed, onToggle, extra, children, height, pan
       className={`sidebar-panel ${collapsed ? "sidebar-panel-collapsed" : "sidebar-panel-expanded"}`}
       style={style}
     >
-      <div className="sidebar-panel-header" onClick={onToggle}>
+      <div className="sidebar-panel-header" onClick={onToggle} data-help-anchor={anchor}>
         <span className="sidebar-panel-chevron">{collapsed ? "\u25B6" : "\u25BC"}</span>
         <span className="sidebar-panel-title">{title}</span>
         {extra && (
@@ -280,6 +297,48 @@ function AppLayout({ user, onLogout }: { user: AuthUser | null; onLogout: () => 
 
   const toggleConsole = useCallback(() => ui.patch({ consoleOpen: !ui.consoleOpen }), [ui.patch, ui.consoleOpen]);
 
+  // Links from the help assistant (and #/... URL hashes): switch view, then highlight the target
+  useNavigationHandler(useCallback((path: string[]) => {
+    const [section, item = ""] = path;
+    switch (section) {
+      case "chat":
+        ui.patch({ currentView: "chat" });
+        if (item) flashAnchor(`chat/${item}`);
+        return true;
+      case "dashboard": {
+        const tab = item in DASHBOARD_TAB_NAMES ? (item as DashboardTab) : null;
+        ui.patch(tab ? { currentView: "dashboard", dashboardTab: tab } : { currentView: "dashboard" });
+        if (tab) flashAnchor(`dashboard/${tab}`);
+        return true;
+      }
+      case "settings":
+        setSettingsOpen(true);
+        if (item) flashAnchor(`settings/${item}`);
+        return true;
+      case "console":
+        ui.patch({ consoleOpen: true });
+        flashAnchor("console");
+        return true;
+      case "sidebar":
+        if (!SIDEBAR_PANELS.includes(item)) return false;
+        ui.patch({ sidebarHidden: false, sidebarCollapsed: { ...ui.sidebarCollapsed, [item]: false } });
+        flashAnchor(`sidebar/${item}`);
+        return true;
+      case "toolbar":
+      case "user-menu":
+        flashAnchor(path.join("/"));
+        return true;
+      default:
+        return false;
+    }
+  }, [ui]));
+
+  const helpPage = [
+    currentView === "chat" ? "Chat" : `Dashboard › ${DASHBOARD_TAB_NAMES[ui.dashboardTab] ?? ui.dashboardTab}`,
+    settingsOpen ? "Settings panel open" : "",
+    consoleOpen ? "Console open" : "",
+  ].filter(Boolean).join("; ");
+
   const handlePATChange = useCallback(() => {
     setRefreshKey((k) => k + 1);
   }, []);
@@ -338,6 +397,7 @@ function AppLayout({ user, onLogout }: { user: AuthUser | null; onLogout: () => 
               return (
                 <Fragment key={key}>
                   <SidebarPanel
+                    anchor={`sidebar/${key}`}
                     title={title}
                     collapsed={collapsed[key]}
                     onToggle={() => togglePanel(key)}
@@ -386,6 +446,7 @@ function AppLayout({ user, onLogout }: { user: AuthUser | null; onLogout: () => 
           )}
         </main>
       </div>
+      <HelpAssistant isAdmin page={helpPage} />
     </div>
   );
 }

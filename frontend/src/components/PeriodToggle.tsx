@@ -15,7 +15,7 @@ interface Props {
 export function PeriodToggle({ value, onChange, hint }: Props) {
   const { t } = useI18n();
   return (
-    <div className="period-toggle">
+    <div className="period-toggle" data-help-anchor="toolbar/period">
       <div className="view-toggle">
         <button
           className={`btn btn-small btn-toggle ${value === "all" ? "btn-toggle-active" : ""}`}

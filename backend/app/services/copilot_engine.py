@@ -17,6 +17,7 @@ from copilot import CopilotClient, CopilotSession, PermissionHandler
 from copilot.generated.session_events import SessionEvent, SessionEventType
 
 from .data_collector import create_session_collector
+from .help_assistant import help_system_prompt, is_help_session
 from ..tools.action_tools import create_action_tools
 from ..tools.billing_tools import create_billing_tools
 from ..tools.budget_tools import create_budget_tools
@@ -451,6 +452,32 @@ class CopilotAIEngine:
         )
         return tools
 
+    def _session_kwargs(self, session_id: str, working_directory: str | None) -> dict:
+        """Create/resume options: FinOps tools and prompt, or the tool-less help assistant."""
+        if is_help_session(session_id):
+            # Product Q&A only: the guide replaces the CLI prompt and every tool
+            # (built-in ones included) is switched off, so regular users can use it too.
+            kwargs: dict = {
+                "tools": [],
+                "available_tools": [],
+                "system_message": {"mode": "replace", "content": help_system_prompt()},
+                "skip_custom_instructions": True,
+                "enable_skills": False,
+                "enable_config_discovery": False,
+            }
+        else:
+            kwargs = {
+                "tools": self._build_tools_for_session(working_directory),
+                "system_message": {
+                    "mode": "append",
+                    "content": FINOPS_SYSTEM_PROMPT,
+                },
+            }
+        kwargs["on_permission_request"] = PermissionHandler.approve_all
+        if working_directory:
+            kwargs["working_directory"] = working_directory
+        return kwargs
+
     # ------------------------------------------------------------------
     # Session lifecycle: get / resume / create
     # ------------------------------------------------------------------
@@ -517,19 +544,7 @@ class CopilotAIEngine:
         if not self._client:
             raise RuntimeError("Copilot client not started")
 
-        session_tools = self._build_tools_for_session(working_directory)
-
-        resume_kwargs: dict = {
-            "tools": session_tools,
-            "system_message": {
-                "mode": "append",
-                "content": FINOPS_SYSTEM_PROMPT,
-            },
-            "on_permission_request": PermissionHandler.approve_all,
-        }
-        if working_directory:
-            resume_kwargs["working_directory"] = working_directory
-
+        resume_kwargs = self._session_kwargs(session_id, working_directory)
         session = await self._client.resume_session(sdk_session_id, **resume_kwargs)
         self._sessions[session_id] = session
         # Update the persisted ID (it should be the same, but be safe)
@@ -543,19 +558,7 @@ class CopilotAIEngine:
         if not self._client:
             raise RuntimeError("Copilot client not started")
 
-        session_tools = self._build_tools_for_session(working_directory)
-
-        session_kwargs: dict = {
-            "tools": session_tools,
-            "system_message": {
-                "mode": "append",
-                "content": FINOPS_SYSTEM_PROMPT,
-            },
-            "on_permission_request": PermissionHandler.approve_all,
-        }
-        if working_directory:
-            session_kwargs["working_directory"] = working_directory
-
+        session_kwargs = self._session_kwargs(session_id, working_directory)
         session = await self._client.create_session(**session_kwargs)
         self._sessions[session_id] = session
 
@@ -789,6 +792,7 @@ class CopilotAIEngine:
     async def destroy_session(self, session_id: str):
         """Destroy a specific Copilot SDK session (disconnect + delete server-side state)."""
         session = self._sessions.pop(session_id, None)
+        self._session_models.pop(session_id, None)
         if session:
             sdk_session_id = session.session_id
             try:

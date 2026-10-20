@@ -1,10 +1,10 @@
 # OctoFinance Complete User Guide
 
-Applies to **v2.0.2**. [简体中文](USER_GUIDE_CN.md)
+Applies to **v2.1.0**. [简体中文](USER_GUIDE_CN.md)
 
 OctoFinance brings GitHub Copilot seats, adoption, AI credits, billing and budgets into one workspace, with an AI assistant for analysis and operational tasks. This guide is organized around the three user roles.
 
-All screenshots use the **English interface and light theme**. Both language editions reuse the same images. A few older screenshots still show an earlier release, so tab counts and control positions may differ slightly from v2.0.2. Screenshots of role views and of tables that would otherwise contain real accounts use illustrative logins such as `alex-demo`; they are not actual users, budgets or grants.
+All screenshots use the **English interface and light theme**. Both language editions reuse the same images. A few older screenshots still show an earlier release, so tab counts and control positions may differ slightly from v2.1.0. Screenshots of role views and of tables that would otherwise contain real accounts use illustrative logins such as `alex-demo`; they are not actual users, budgets or grants.
 
 **Contents**
 
@@ -103,6 +103,7 @@ The browsing origin and callback origin must match. Cookies are not shared betwe
 | Console | Tool activity, sync progress and failures |
 | Sync Data / Fetch CSV / Upload CSV | API sync, automatic report retrieval and manual report import |
 | User menu | Identity, language, theme, demo mode and sign-out |
+| Help assistant (bottom-right button) | Ask where a feature is or how to configure it; links in its answers open the page and highlight the control. Answers from the product guide only, never your data. Also available to regular users and cost center owners |
 | Overview / Organizations | Seat and cost summaries and discovered organization scope |
 | Sessions / Pending Actions | Conversation management and AI recommendation review |
 

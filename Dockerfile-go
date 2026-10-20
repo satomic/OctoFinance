@@ -122,6 +122,8 @@ COPY --from=cli /opt/copilot/copilot /usr/local/bin/copilot
 RUN if [ "${TARGETARCH}" = "${BUILDARCH}" ]; then copilot --version; fi
 COPY --from=gobuild --chown=octofinance:octofinance /out/octofinance-go /app/bin/octofinance-go
 COPY --from=frontend --chown=octofinance:octofinance /build/dist /app/frontend/dist/
+# Product guide the in-app help assistant answers from
+COPY --chown=octofinance:octofinance docs/assistant/ /app/docs/assistant/
 
 USER octofinance
 WORKDIR /app

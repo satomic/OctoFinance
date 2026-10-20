@@ -40,6 +40,7 @@ export function UserMenu({ user, onLogout }: Props) {
       <button
         type="button"
         className={`user-chip ${open ? "user-chip-open" : ""}`}
+        data-help-anchor="user-menu"
         onClick={() => setOpen((v) => !v)}
         title={`${user.login}${user.is_admin ? " · admin" : ""}`}
         aria-haspopup="menu"

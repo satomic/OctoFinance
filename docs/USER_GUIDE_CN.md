@@ -1,6 +1,6 @@
 # OctoFinance 完整使用指南
 
-适用版本：**v2.0.2**。[English](USER_GUIDE_EN.md)
+适用版本：**v2.1.0**。[English](USER_GUIDE_EN.md)
 
 OctoFinance 用于集中查看 GitHub Copilot 席位、采用情况、AI credits、账单与预算，并通过 AI 对话辅助成本治理。本指南按三个角色介绍功能；英文界面标签保留在操作步骤中，方便对照截图。
 
@@ -103,6 +103,7 @@ Enterprise Teams 接口不接受 fine-grained PAT 或 GitHub App token。GHE.com
 | Console | 工具与同步进度、失败详情 |
 | Sync Data / Fetch CSV / Upload CSV | API 同步、自动拉取报表、手动导入报表 |
 | 用户菜单 | 身份、语言、主题、演示模式和退出 |
+| 帮助助手（右下角浮动按钮） | 询问功能在哪里、如何配置；回答中的链接可直接打开对应页面并高亮控件。只依据产品说明回答，不读取业务数据。普通用户和成本中心 owner 也可使用 |
 | Overview / Organizations | 席位费用摘要与组织范围 |
 | Sessions / Pending Actions | 会话管理与 AI 建议审阅 |
 
