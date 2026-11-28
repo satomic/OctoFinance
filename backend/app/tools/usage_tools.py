@@ -13,7 +13,8 @@ from pydantic import BaseModel, Field
 
 from copilot import define_tool
 
-from ..services.data_collector import DataCollector
+from ..services import routing_byok
+from ..services.data_collector import DataCollector, enterprise_pseudo_org
 
 if TYPE_CHECKING:
     from ..services.api_manager import APIManager
@@ -64,6 +65,105 @@ class FetchAiCreditUsageParams(BaseModel):
     org: str = Field(description="Organization name (required).")
     year: int = Field(default=0, description="Year (e.g. 2026). Leave 0 for current year.")
     month: int = Field(default=0, description="Month (1-12). Leave 0 for current month.")
+
+
+class RoutingQueryParams(BaseModel):
+    org: str = Field(default="", description="Organization (or enterprise scope) name. Leave empty for every scope on the Usage Metrics dashboard.")
+    user: str = Field(default="", description="GitHub login to filter by. Leave empty for all users.")
+    date_from: str = Field(default="", description="Inclusive start day (YYYY-MM-DD). Leave empty for all cached days.")
+    date_to: str = Field(default="", description="Inclusive end day (YYYY-MM-DD). Leave empty for all cached days.")
+
+
+ROUTING_NOTES = [
+    "Requests are successful model calls that went through GitHub (one prompt can make several), not prompts.",
+    "fusion_standard can include Auto Balance requests from clients without Fusion support. Copilot CLI reports Auto as Fusion (Balance -> fusion_standard, Intelligence -> fusion_high).",
+    "ai_credits come from the billing API (billed as 'Fusion (High): <model>', 'Auto: <model>', or the plain model name for user_selected). They cover the billing month(s) in ai_credit_period, not the exact date range, and are null for modes with no billing counterpart and for every mode when a user filter is set (billing has no user dimension).",
+    "Usage metrics measure activity, not charges; use AI credits for cost.",
+]
+BYOK_NOTES = [
+    "Local BYOK is reported from client telemetry in Copilot CLI and the Copilot app only (IDEs are not covered), so values are a lower bound.",
+    "No model names are reported for local BYOK.",
+    "BYOK requests are a subset of the Copilot CLI / Copilot app totals, not additional usage, and have no GitHub AI credit cost (the provider may charge).",
+    "Enterprise custom models go through GitHub and are counted in get_model_routing (custom_model_requests), not here.",
+]
+SCOPE_NOTE = ("Across several scopes each user-day is counted once: a user who belongs to several organizations "
+              "appears in each of their reports, so user-level records are deduplicated. A scope without a "
+              "user-level report adds its aggregated report as is.")
+
+
+def _pct(part: float, whole: float) -> float:
+    return round(part / whole * 100, 1) if whole else 0
+
+
+def _routing_scopes(collector: DataCollector, api_manager: "APIManager | None", org: str) -> list[str]:
+    """The scopes the dashboard aggregates: organizations plus enterprise pseudo-orgs."""
+    if org:
+        return [org]
+    scopes: list[str] = []
+    if api_manager is not None:
+        scopes = [o["login"] for o in api_manager.get_all_orgs()] + [
+            enterprise_pseudo_org(e["slug"]) for e in api_manager.get_enterprise_pseudo_orgs()]
+    if not scopes:
+        scopes = sorted(collector.load_all_latest("usage"))
+    return scopes
+
+
+def model_routing_result(collector: DataCollector, api_manager: "APIManager | None", params: RoutingQueryParams) -> dict:
+    scopes = _routing_scopes(collector, api_manager, params.org)
+    user = params.user.strip()
+    member_filter = {user.lower()} if user else None
+    agg = routing_byok.aggregate(collector.load_latest, scopes, member_filter, params.date_from, params.date_to)
+    credits, period = ({}, "") if member_filter is not None else routing_byok.credits_by_mode(
+        collector.load_latest, scopes, params.date_from, params.date_to)
+    r = agg.routing_output(credits)
+    total = r["total_requests"]
+    result = {
+        "scopes": scopes, "user": user or None,
+        "date_range": {"from": params.date_from or None, "to": params.date_to or None},
+        "ai_credit_period": period or None,
+        "available": r["available"],
+        "total_requests": total,
+        "fusion_requests": r["fusion_requests"], "fusion_share_pct": _pct(r["fusion_requests"], total),
+        "auto_requests": r["auto_requests"], "auto_share_pct": _pct(r["auto_requests"], total),
+        "custom_model_requests": r["custom_model_requests"],
+        "modes": [{**m, "share_pct": _pct(m["requests"], total)} for m in r["modes"]],
+        "clients": [{**c, "fusion_share_pct": _pct(c["fusion_requests"], c["requests"])} for c in r["clients"]],
+        "models": r["models"][:30],
+        "daily": r["daily"][-31:],
+        "notes": ROUTING_NOTES + ([SCOPE_NOTE] if len(scopes) > 1 else []),
+    }
+    if not r["available"]:
+        result["error"] = ("No model routing data (totals_by_client) in the cached usage reports for this selection. "
+                           "These fields appear in Copilot usage metrics reports from late 2026; run sync_data to refresh.")
+    return result
+
+
+def byok_usage_result(collector: DataCollector, api_manager: "APIManager | None", params: RoutingQueryParams) -> dict:
+    scopes = _routing_scopes(collector, api_manager, params.org)
+    user = params.user.strip()
+    member_filter = {user.lower()} if user else None
+    agg = routing_byok.aggregate(collector.load_latest, scopes, member_filter, params.date_from, params.date_to)
+    users = routing_byok.byok_users(collector.load_latest, scopes, member_filter, params.date_from, params.date_to)
+    b = agg.byok_output(users)
+    client_total = b["cli_requests"] + b["app_requests"]
+    result = {
+        "scopes": scopes, "user": user or None,
+        "date_range": {"from": params.date_from or None, "to": params.date_to or None},
+        "available": b["available"],
+        "total_requests": b["total_requests"],
+        "cli_requests": b["cli_requests"], "app_requests": b["app_requests"],
+        "byok_share_of_cli_app_pct": _pct(b["total_requests"], client_total),
+        "active_users": b["active_users"],
+        "kinds": b["kinds"],
+        "daily": [d for d in b["daily"] if d["requests"] or d["users"]][-31:],
+        "users": [{**u, "byok_share_pct": _pct(u["byok_requests"], u["cli_requests"] + u["app_requests"])}
+                  for u in b["users"][:50]],
+        "notes": BYOK_NOTES + ([SCOPE_NOTE] if len(scopes) > 1 else []),
+    }
+    if not b["available"]:
+        result["error"] = ("No BYOK data (totals_by_local_byok) in the cached usage reports for this selection. "
+                           "These fields appear in Copilot usage metrics reports from late 2026; run sync_data to refresh.")
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -221,7 +321,35 @@ def create_usage_tools(
 
         return json.dumps({"users": result, "total_records": len(records)}, default=str)
 
-    tools = [get_usage_report, get_users_usage_report, get_metrics_detail, get_ai_credit_usage, get_user_ai_usage]
+    @define_tool(
+        description=(
+            "Get how GitHub-hosted Copilot model requests were routed, from cached usage metrics "
+            "(synced during last Sync Data): manual model selection (user_selected), Auto, and the "
+            "Copilot Fusion effort levels (fusion_standard, fusion_high, fusion_max, fusion_fast). "
+            "Returns request and token counts and share per routing mode, AI credits per routing mode "
+            "(from billing), per-client Fusion share, the underlying models Auto/Fusion used, enterprise "
+            "custom model requests, and a daily trend. Use it for Copilot Fusion adoption, Fusion vs Auto "
+            "vs manual selection, or the cost of Fusion High/Max. Filter by org, user and date range."
+        )
+    )
+    def get_model_routing(params: RoutingQueryParams) -> str:
+        return json.dumps(model_routing_result(collector, api_manager, params), default=str)
+
+    @define_tool(
+        description=(
+            "Get local Bring Your Own Key (BYOK) usage from cached usage metrics: requests Copilot CLI "
+            "and the Copilot app sent straight to a user-configured provider (a local model such as "
+            "Ollama, a Copilot-managed local model, or the user's own key for a hosted provider). "
+            "Returns BYOK request totals, the BYOK share of CLI + app requests, a breakdown by BYOK kind "
+            "and surface, a daily trend and per-user BYOK usage. BYOK is not billed by GitHub. "
+            "Filter by org, user and date range."
+        )
+    )
+    def get_byok_usage(params: RoutingQueryParams) -> str:
+        return json.dumps(byok_usage_result(collector, api_manager, params), default=str)
+
+    tools = [get_usage_report, get_users_usage_report, get_metrics_detail, get_ai_credit_usage, get_user_ai_usage,
+             get_model_routing, get_byok_usage]
 
     # --- Live fetch tools (require api_manager) ---
 

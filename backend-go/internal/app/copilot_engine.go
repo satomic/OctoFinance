@@ -10,6 +10,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -52,6 +55,8 @@ Available data dimensions:
 - Billing: plan type, cost per seat, total cost, waste
 - Metrics: detailed IDE completions, chat usage, PR summaries (legacy API)
 - AI Credits: per-model breakdown of AI credit consumption, pricing, and costs (UBB)
+- Model Routing: how GitHub-hosted requests chose their model - manual, Auto, or Copilot Fusion (Standard/High/Max/Fast) - with requests, tokens and AI credits per routing mode (get_model_routing)
+- BYOK: requests Copilot CLI and the Copilot app sent to users' own model providers (local models or their own keys); not billed by GitHub, client telemetry only (get_byok_usage)
 - Budgets: UBB (Usage-Based Billing) AI credits budgets - Universal user-level budgets (default for all users), Individual user-level budgets (user-specific overrides), Enterprise/Cost center budgets (overage controls)
 - Enterprise Teams: enterprise-level groups of users, independent of organizations, that can hold Copilot Business licenses directly
 
@@ -251,20 +256,154 @@ func resolveCLIHost(ctx context.Context, cred credentials) string {
 	return ""
 }
 
-// cliPathEnv returns COPILOT_CLI_PATH=<copilot on PATH> when the variable is
-// unset. Newer Copilot Go SDKs no longer fall back to the PATH themselves.
-func cliPathEnv() []string {
-	if strings.TrimSpace(os.Getenv("COPILOT_CLI_PATH")) != "" {
-		return nil
+// cliCandidates lists the Copilot CLI binaries to try, in order.
+//
+// An explicit COPILOT_CLI_PATH is used as is. Otherwise the copilot on the PATH
+// comes first (newer Copilot Go SDKs no longer fall back to the PATH
+// themselves), then the CLIs the Copilot Python/Rust SDKs keep in their shared
+// cache, newest first. The cached ones are pinned releases: a copilot on the PATH
+// can be newer than this Go SDK and speak a protocol version it does not support
+// ("SDK protocol version mismatch"), and startCompatibleClient then moves on.
+func cliCandidates() []string {
+	if p := strings.TrimSpace(os.Getenv("COPILOT_CLI_PATH")); p != "" {
+		return []string{p}
 	}
+	seen := map[string]bool{}
+	out := []string{}
+	add := func(p string) {
+		if p != "" && !seen[p] {
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
+	cliMu.Lock()
+	add(workingCLI)
+	cliMu.Unlock()
 	if p, err := exec.LookPath("copilot"); err == nil {
-		return []string{"COPILOT_CLI_PATH=" + p}
+		add(p)
 	}
-	return nil
+	for _, p := range sdkCachedCLIs() {
+		add(p)
+	}
+	return out
 }
 
-func newClient(token string, useLoggedInUser bool, host string) *copilot.Client {
-	env := append(os.Environ(), cliPathEnv()...)
+var (
+	cliMu sync.Mutex
+	// workingCLI is the last CLI that completed the protocol handshake.
+	workingCLI string
+)
+
+// sdkCLICacheDir is the CLI cache shared by the Copilot Python and Rust SDKs.
+func sdkCLICacheDir() string {
+	if d := strings.TrimSpace(os.Getenv("COPILOT_SDK_CLI_CACHE_DIR")); d != "" {
+		return d
+	}
+	home, _ := os.UserHomeDir()
+	switch runtime.GOOS {
+	case "darwin":
+		return filepath.Join(home, "Library", "Caches", "github-copilot-sdk", "cli")
+	case "windows":
+		if d := os.Getenv("LOCALAPPDATA"); d != "" {
+			return filepath.Join(d, "github-copilot-sdk", "cli")
+		}
+		return filepath.Join(home, "AppData", "Local", "github-copilot-sdk", "cli")
+	}
+	if d := os.Getenv("XDG_CACHE_HOME"); d != "" {
+		return filepath.Join(d, "github-copilot-sdk", "cli")
+	}
+	return filepath.Join(home, ".cache", "github-copilot-sdk", "cli")
+}
+
+// sdkCachedCLIs returns the cached CLI binaries, newest version first.
+func sdkCachedCLIs() []string {
+	root := sdkCLICacheDir()
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return nil
+	}
+	name := "copilot"
+	if runtime.GOOS == "windows" {
+		name = "copilot.exe"
+	}
+	type cand struct {
+		version []int
+		path    string
+	}
+	var cands []cand
+	for _, e := range entries {
+		p := filepath.Join(root, e.Name(), name)
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			cands = append(cands, cand{cliVersionParts(e.Name()), p})
+		}
+	}
+	sort.SliceStable(cands, func(i, j int) bool {
+		a, b := cands[i].version, cands[j].version
+		for k := 0; k < len(a) && k < len(b); k++ {
+			if a[k] != b[k] {
+				return a[k] > b[k]
+			}
+		}
+		return len(a) > len(b)
+	})
+	out := make([]string, len(cands))
+	for i, c := range cands {
+		out[i] = c.path
+	}
+	return out
+}
+
+// cliVersionParts turns "1.0.87-0" into [1 0 87 0] for ordering.
+func cliVersionParts(v string) []int {
+	var parts []int
+	for _, f := range strings.FieldsFunc(v, func(r rune) bool { return r < '0' || r > '9' }) {
+		n, _ := strconv.Atoi(f)
+		parts = append(parts, n)
+	}
+	return parts
+}
+
+func isProtocolMismatch(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "protocol version mismatch")
+}
+
+// startCompatibleClient starts a client on the first CLI whose protocol version
+// this SDK supports. Errors other than a protocol mismatch are returned at once.
+func startCompatibleClient(ctx context.Context, token string, useLoggedInUser bool, host string) (*copilot.Client, error) {
+	candidates := cliCandidates()
+	if len(candidates) == 0 {
+		candidates = []string{""}
+	}
+	var firstErr error
+	for i, cli := range candidates {
+		client := newClient(token, useLoggedInUser, host, cli)
+		err := client.Start(ctx)
+		if err == nil {
+			if i > 0 {
+				Logger.Info("Using Copilot CLI " + cli + " (the earlier candidates speak a protocol version this Copilot Go SDK does not support)")
+			}
+			cliMu.Lock()
+			workingCLI = cli
+			cliMu.Unlock()
+			return client, nil
+		}
+		_ = client.Stop()
+		if firstErr == nil {
+			firstErr = err
+		}
+		if !isProtocolMismatch(err) {
+			return nil, err
+		}
+		Logger.Warn("Copilot CLI " + cli + ": " + err.Error())
+	}
+	return nil, firstErr
+}
+
+func newClient(token string, useLoggedInUser bool, host string, cliPath string) *copilot.Client {
+	env := os.Environ()
+	if cliPath != "" {
+		env = append(env, "COPILOT_CLI_PATH="+cliPath)
+	}
 	if host != "" {
 		env = append(env, "COPILOT_GH_HOST="+host)
 	}
@@ -340,8 +479,8 @@ func (e *CopilotEngine) startClient(ctx context.Context) (*copilot.Client, jx.M,
 	}
 	base := jx.M{"source": cred.source, "requested_host": requested, "fallback_used": false, "error": ""}
 
-	client := newClient(cred.token, false, host)
-	if err := client.Start(ctx); err != nil {
+	client, err := startCompatibleClient(ctx, cred.token, false, host)
+	if err != nil {
 		return nil, jx.Merge(base, jx.M{"authenticated": false, "error": cleanError(err)}), host, err
 	}
 	if cred.token == "" {
@@ -363,8 +502,8 @@ func (e *CopilotEngine) startClient(ctx context.Context) (*copilot.Client, jx.M,
 	}
 	Logger.Warn("Configured Copilot token was rejected; falling back to the Copilot CLI's logged-in user")
 	_ = client.Stop()
-	fallback := newClient("", true, "")
-	if err := fallback.Start(ctx); err != nil {
+	fallback, err := startCompatibleClient(ctx, "", true, "")
+	if err != nil {
 		return nil, jx.Merge(base, jx.M{"authenticated": false, "fallback_used": true, "error": cleanError(err)}), host, err
 	}
 	base["fallback_used"] = true
@@ -804,6 +943,9 @@ func (e *CopilotEngine) Chat(ctx context.Context, message, id, wd, model string,
 	done := make(chan struct{}, 1)
 	var mu sync.Mutex
 	closed := false
+	// produced: an event of this turn reached the caller. stale: the model API
+	// rejected the resumed history before anything was produced.
+	produced, stale, retried := false, false, false
 	toolNames := map[string]any{}
 	handler := func(ev copilot.SessionEvent) {
 		mu.Lock()
@@ -819,6 +961,15 @@ func (e *CopilotEngine) Chat(ctx context.Context, message, id, wd, model string,
 		ce, ok := eventToChat(ev)
 		if !ok {
 			return
+		}
+		if jx.Str(ce["type"]) == "error" && !produced && !retried && isStaleHistoryError(jx.Str(ce["content"])) {
+			stale = true
+			closed = true
+			done <- struct{}{}
+			return
+		}
+		if jx.Str(ce["type"]) != "error" {
+			produced = true
 		}
 		switch jx.Str(ce["type"]) {
 		case "tool_start":
@@ -867,6 +1018,30 @@ func (e *CopilotEngine) Chat(ctx context.Context, message, id, wd, model string,
 			}
 			timeout.Reset(300 * time.Second)
 		case <-done:
+			mu.Lock()
+			retry := stale && !retried
+			if retry {
+				retried, stale, closed = true, false, false
+			}
+			mu.Unlock()
+			if retry {
+				// The resumed conversation was recorded by another Copilot CLI
+				// connection (e.g. a different CLI version) and the model API rejects
+				// its history. Start a fresh SDK session and resend; the chat history
+				// shown in OctoFinance stays.
+				Logger.Warn(fmt.Sprintf("Session %s history was rejected; creating a new SDK session and resending", id))
+				unsubscribe()
+				session, err = e.retryWithNewSession(ctx, id, wd)
+				if err != nil {
+					return err
+				}
+				e.applyModel(ctx, session, id, model)
+				unsubscribe = session.On(handler)
+				if _, err := session.Send(ctx, copilot.MessageOptions{Prompt: message}); err != nil {
+					return err
+				}
+				continue
+			}
 			// drain events delivered before idle
 			for {
 				select {
@@ -884,6 +1059,13 @@ func (e *CopilotEngine) Chat(ctx context.Context, message, id, wd, model string,
 			return ctx.Err()
 		}
 	}
+}
+
+// isStaleHistoryError: the model API rejected history items recorded by another
+// CLI connection, as when a session created by one Copilot CLI version is
+// resumed by another ("400 input item ID does not belong to this connection").
+func isStaleHistoryError(msg string) bool {
+	return strings.Contains(strings.ToLower(msg), "does not belong to this connection")
 }
 
 // ChatSimple sends a message and returns the final response text.

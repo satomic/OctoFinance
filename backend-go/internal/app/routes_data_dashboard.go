@@ -401,12 +401,23 @@ func dataDashboard(c *Ctx) any {
 			"gross_amount": p.grossAmount, "net_amount": p.netAmount,
 		})
 	}
+	// "Fusion (High): GPT-6.1 Terra" joins "gpt-6.1-terra" the same way.
 	creditsByKey := map[string]float64{}
+	creditsByMode := newDataCreditsByMode()
 	for _, m := range prMap.keys {
 		creditsByKey[dataModelKey(m)] += prMap.m[m].grossQty
+		mode, _ := dataBillingRoute(m)
+		creditsByMode.add(mode, prMap.m[m].grossQty)
 	}
+	// model_usage comes from client telemetry (totals_by_model_feature), which also
+	// counts local BYOK prompts under the model name. hosted_requests is the
+	// server-side count of requests that went through GitHub (totals_by_client).
+	// Routing and BYOK count each (user, day) once across organizations.
+	routing := routingAggregate(l.latestMap, selected, memberFilter, dateFrom, dateTo)
+	hostedRequests := routing.hostedRequestsByModel()
 	for _, e := range modelUsage {
 		entry := e.(jx.M)
+		entry["hosted_requests"] = hostedRequests[jx.Str(entry["model"])]
 		key := dataModelKey(jx.Str(entry["model"]))
 		if v, ok := creditsByKey[key]; ok {
 			entry["ai_credits"] = v
@@ -420,8 +431,10 @@ func dataDashboard(c *Ctx) any {
 		qty, ok := creditsByKey[key]
 		delete(creditsByKey, key)
 		if ok && qty != 0 {
-			modelUsage = append(modelUsage, jx.M{"model": m, "interactions": 0, "code_gen": 0, "code_accept": 0,
-				"loc_suggested": 0, "loc_accepted": 0, "ai_credits": qty})
+			// Credits of every routing of the model are summed under its plain name.
+			_, plain := dataBillingRoute(m)
+			modelUsage = append(modelUsage, jx.M{"model": plain, "interactions": 0, "code_gen": 0, "code_accept": 0,
+				"loc_suggested": 0, "loc_accepted": 0, "hosted_requests": 0, "ai_credits": qty})
 		}
 	}
 
@@ -549,6 +562,8 @@ func dataDashboard(c *Ctx) any {
 		"code_completions": codeCompletions,
 		"ai_credit_detail": aiCreditDetail,
 		"ai_credit_period": aiCreditPeriod,
+		"model_routing":    routing.routingOutput(creditsByMode),
+		"byok":             routing.byokOutput(dataByokUsers(l.latestMap, selected, memberFilter, dateFrom, dateTo)),
 		"chat_stats": jx.M{"ide_chats": ideChats, "ide_copy_events": ideCopy, "ide_insertion_events": ideInsert,
 			"dotcom_chats": dotcomChats, "pr_summaries": prSummaries},
 		"top_users":                topUsers,

@@ -1,6 +1,6 @@
 # OctoFinance 完整使用指南
 
-适用版本：**v2.1.0**。[English](USER_GUIDE_EN.md)
+适用版本：**v2.2.0**。[English](USER_GUIDE_EN.md)
 
 OctoFinance 用于集中查看 GitHub Copilot 席位、采用情况、AI credits、账单与预算，并通过 AI 对话辅助成本治理。本指南按三个角色介绍功能；英文界面标签保留在操作步骤中，方便对照截图。
 
@@ -97,7 +97,7 @@ Enterprise Teams 接口不接受 fine-grained PAT 或 GitHub App token。GHE.com
 
 | 入口 | 用途 |
 |------|------|
-| Chat / Dashboard | AI 对话与八个数据页签 |
+| Chat / Dashboard | AI 对话与九个数据页签 |
 | All Time / Current Month | 已收集历史数据或当前账期 |
 | Settings | PAT、同步周期、CSV 拉取参数、SSO |
 | Console | 工具与同步进度、失败详情 |
@@ -169,6 +169,8 @@ Find users inactive for 30 days. Create recommendations only; do not remove seat
 Which models consumed the most AI credits this month? Include the source period.
 List cost centers and budgets in example-enterprise without making changes.
 Explain shared cost center budgets versus per-member budgets before creating one.
+How is Copilot Fusion used, and how many AI credits does each Fusion level use?
+Who uses BYOK, which kind, and how much of their CLI usage is it?
 ```
 
 **常用提示词。**日常反复使用的分析问题可以保存下来，不必每次重新输入：点击输入框旁的 **Save**（或将鼠标悬停在自己发送过的消息上，点击 **Save** 标签），填写标题，并可选择共享给其他管理员。点击输入框左侧的 **Prompts** 打开提示词库：单击某条提示词会填入输入框，修改后再发送；点击 **Run** 则直接发送。其他管理员共享的提示词显示 *Shared by &lt;login&gt;*，只能使用，不能修改或删除。提示词保存在服务端（`data/saved_prompts.json`），换浏览器或电脑后依然可用。
@@ -177,7 +179,7 @@ Explain shared cost center budgets versus per-member budgets before creating one
 
 Sessions 支持新建、切换、重命名和删除。Send 发送，Stop 停止当前响应，Clear 清理对话。会话保留多轮上下文，切换模型影响后续消息，不改变业务权限。
 
-AI 工具覆盖席位、用量、账单、成本中心、预算与 Enterprise Teams。部分管理功能由 AI 工具提供，不代表每种操作都有独立表单。**确认或批准执行会调用真实 API**；并非所有写操作必然先生成相同审批面板条目。移除席位、成员、预算或中心前应明确业务授权，日志不能替代事前确认。
+AI 工具覆盖席位、用量、账单、成本中心、预算与 Enterprise Teams。其中 `get_model_routing` 和 `get_byok_usage` 两个工具回答模型路由与 BYOK 相关的问题，数字与 [Model Routing & BYOK](#18-model-routing--byok) 页签一致。部分管理功能由 AI 工具提供，不代表每种操作都有独立表单。**确认或批准执行会调用真实 API**；并非所有写操作必然先生成相同审批面板条目。移除席位、成员、预算或中心前应明确业务授权，日志不能替代事前确认。
 
 ### 1.7 Usage Metrics
 
@@ -194,13 +196,57 @@ AI 工具覆盖席位、用量、账单、成本中心、预算与 Enterprise Te
 | Seat Management | 账号、计划、团队、分配日期、最近活动与待取消状态 |
 | Top Active Users | 已收集范围内较活跃的用户 |
 
+模型表有三项指标：**交互次数**来自客户端遥测，也会把 BYOK 的提问按同名模型计入；**托管请求数**是经过 GitHub 的请求；**AI 额度**来自账单，`Auto: <模型>`、`Fusion (High): <模型>` 这类计费行会合并到对应模型。所选范围内有 BYOK 使用时，表格上方会提示大约有多少次 BYOK 请求。每次请求是怎样选择模型的，见 [Model Routing & BYOK](#18-model-routing--byok) 页签。
+
 使用组织、企业团队、用户和日期筛选。团队通过同步名单按 GitHub 登录名关联；团队筛选下的部分聚合由用户级报告重建，不能假定与组织级原始汇总完全一致。
 
 席位月费与闲置成本是估算，不是最终账单。没有活动不自动代表应删除席位，应核对入职、休假、工作职责和授权方式。代码行数与接受率也不应单独作为个人绩效依据。
 
-### 1.8 AI Usage 与输入输出缓存
+### 1.8 Model Routing & BYOK
 
-该页使用 AI credit 详细 CSV。先确认数据覆盖，再按组织、成本中心、团队、用户和日期筛选。查看总 credits、费用、每日趋势、模型与组织分布，在用户表中查看配额、活跃天数与 Auto 模型占比。可排序表头支持按字段比较。
+该页签位于 Usage Metrics 与 AI Usage 之间（`#/dashboard/routing`），展示 Copilot 为每次请求选择模型的方式，以及有多少工作交给了用户自带的模型。筛选器与 Usage Metrics 相同，两个页签共享筛选状态。数据来自 Sync Data。这些字段出现在 2026 年下半年以后的 Copilot 使用指标报告中，升级后请先执行一次 Sync Data；更早的时间段会显示“暂无数据”的说明。
+
+![英文白色主题的 Model Routing 区块，展示各路由方式的请求数与 AI 额度](../images/model_routing_en.png)
+
+**Model Routing（Auto / Copilot Fusion）**统计经过 GitHub 的请求，按模型的选择方式拆分：
+
+| 路由方式 | 含义 |
+|----------|------|
+| Manual (specific model) | 用户指定了模型 |
+| Product selected | Copilot 代码评审和云端 agent 选择的模型 |
+| Auto | 由 Auto 选择模型 |
+| Fusion Standard / High / Max / Fast | Copilot Fusion 的档位；Fast 只用于 VS Code 行内聊天 |
+| Unknown | 报告中没有选择方式 |
+
+该区块包含 KPI（托管请求数、Fusion 占比、Auto 占比，有企业自定义模型时还有其请求数）、按路由方式堆叠的每日趋势、按路由方式的明细表、各客户端的 Fusion 占比，以及 Auto 和 Fusion 实际使用的模型。解读时注意：
+
+- 请求数是成功的模型调用次数。一次提问可能调用多次（agent 模式尤其如此），因此不等于提问次数。
+- 各路由方式的 **AI 额度**来自账单：Fusion 计为 `Fusion (High): <模型>`，Auto 计为 `Auto: <模型>`。指定模型按模型本名计费，这部分额度（包括代码评审和云端 agent）显示在 Manual 一行。额度对应表格上方标注的计费月份，而不是所选的精确日期范围。按用户或团队筛选时额度显示 `—`，因为账单没有用户维度。
+- Copilot CLI 会把 Auto 记为 Copilot Fusion（Auto Balance 计为 Fusion Standard，Auto Intelligence 计为 Fusion High）。Fusion Standard 还可能包含不支持 Fusion 的客户端发出的 Auto Balance 请求，因此不要只用 Fusion Standard 衡量 Fusion 的采用情况。
+- Fusion 按每次请求选择模型，同一个档位常常对应多个模型。同样的提问，Fusion Max 的消耗可能是 Standard 的许多倍；可以结合各档位的额度和客户端表，查看是谁在使用。
+
+![英文白色主题的 BYOK 区块，展示按类型的请求数与各用户的 BYOK 占比](../images/byok_en.png)
+
+**Bring Your Own Key（BYOK）**统计 Copilot CLI 和 Copilot app 直接发往用户自行配置的模型提供方的请求：
+
+| 类型 | 含义 |
+|------|------|
+| Local model (user-run, e.g. Ollama) | 用户自己运行的模型服务，如 Ollama、LM Studio |
+| Copilot-managed local model | 由 Copilot 安装和运行的本地模型 |
+| Local model via Auto | 由 Auto 选中的本地模型 |
+| Own key (hosted provider) | 用户使用自己的密钥调用云端模型提供方 |
+
+该区块包含 BYOK 请求数、BYOK 用户数、BYOK 占全部 CLI 与 app 请求的比例，每日请求数与用户数趋势，按类型与客户端的明细表，以及每位用户的 BYOK 占比。
+
+- BYOK 数据来自客户端遥测，目前只覆盖 Copilot CLI 和 Copilot app，不含 IDE；遥测可能被关闭，部分本地提供方不上报 token，因此数字是下限值。报告中没有模型名。
+- BYOK 请求是 CLI 和 app 总量的一部分，不是额外用量。GitHub 不对其计费，所以不会出现在 AI 额度中，但模型提供方可能收费。
+- 企业自定义模型由企业或组织 owner 配置，请求经过 GitHub，计入 Model Routing（企业自定义模型请求数 KPI），不在这里统计。
+
+**跨组织统计。**一个用户属于多个组织时，每个组织的报告里都带有他的全部用量。选择多个组织时，两个区块对每个用户每天只计一次，用户的请求不会随所属组织数量成倍增加。只选一个组织时使用该组织自己的报告，结果相同。
+
+### 1.9 AI Usage 与输入输出缓存
+
+该页使用 AI credit 详细 CSV。先确认数据覆盖，再按组织、成本中心、团队、用户和日期筛选。查看总 credits、费用、每日趋势、模型与组织分布，在用户表中查看配额、活跃天数与 Auto / Fusion 占比。经 Auto 或 Copilot Fusion 计费的模型带有标签（**Auto**、**Fusion Standard**、**Fusion High**、**Fusion Max**），因此同一个模型通过 Fusion 使用和手动选择使用会分成两行显示。可排序表头支持按字段比较。
 
 ![英文白色主题的 AI Usage 页签，展示 credits 指标与每日趋势](../images/ai_usage_en.png)
 
@@ -215,7 +261,7 @@ AI 工具覆盖席位、用量、账单、成本中心、预算与 Enterprise Te
 
 四项指标有总量、趋势、模型与用户明细。缺列、空白或无效值显示 **Not reported**，真实零显示 `0`。混合新旧 CSV 时只汇总已提供值，覆盖记录可能少于 credits 和金额；不能把缺失当作零消耗。已有 CSV 包含这些列时无需重新导入。
 
-### 1.9 Usage Report
+### 1.10 Usage Report
 
 Usage Report 侧重产品和 SKU，AI Usage 侧重模型。它展示每日金额、产品与 SKU 分布、组织和中心汇总、每用户账单明细。按当前页提供的产品、SKU、组织、中心、团队、用户和日期条件过滤。
 
@@ -229,7 +275,7 @@ Usage Report 侧重产品和 SKU，AI Usage 侧重模型。它展示每日金额
 
 对账时统一期间、范围和 gross/net 口径。AI Usage gross、Usage Report net、席位估算与预算 consumed 可能覆盖重叠费用，不能直接相加当作总账单。
 
-### 1.10 Cost Centers、Cap 与 owner 授权
+### 1.11 Cost Centers、Cap 与 owner 授权
 
 ![英文白色主题的成本中心列表，展示资源标签、AI Credit Cap 开关与用户归属](../images/cost_centers_en.png)
 
@@ -252,7 +298,7 @@ Usage Report 侧重产品和 SKU，AI Usage 侧重模型。它展示每日金额
 
 ![英文白色主题的分享报告弹窗，展示分享链接与公开或密码保护选项](../images/cc_shares.png)
 
-### 1.11 Unassigned Users
+### 1.12 Unassigned Users
 
 候选以已获取的 Copilot 席位持有者为基准，排除已属于活跃成本中心的用户；不是通讯录全员，也不是没有席位的人。归档或删除中心不作为有效归属。
 
@@ -265,7 +311,7 @@ Usage Report 侧重产品和 SKU，AI Usage 侧重模型。它展示每日金额
 
 企业团队直接授权的席位也应纳入，不要求必须有组织。列表为空可能确实已全部归属，也可能数据尚未同步。分配修改真实 GitHub 归属。
 
-### 1.12 Enterprise Teams
+### 1.13 Enterprise Teams
 
 该页展示团队成员、分配的组织、匹配席位、活跃成员、用量与估算成本。展开行看成员明细，另有未被团队覆盖的席位持有者。专用 Sync 刷新团队数据，其他用量页中的 Enterprise Team 和 No enterprise team 筛选依赖该名单。
 
@@ -275,7 +321,7 @@ GitHub 用量没有原生企业团队字段，系统按登录名关联。用户�
 
 团队创建、修改、成员与组织关联通过管理员 AI 工具处理，需要写权限。当前不管理 GitHub 的团队模型可用性策略。
 
-### 1.13 Budgets
+### 1.14 Budgets
 
 按企业、scope 和关键字查看金额、已用、剩余、比例与 hard/soft limit，必要时实时刷新并核对数据来源。
 
@@ -293,7 +339,7 @@ GitHub 用量没有原生企业团队字段，系统按登录名关联。用户�
 
 Copilot 预算按月度账期、美元金额管理。Hard limit 达限后阻止相应范围继续使用，soft limit 不等于阻断。个人预算、许可证包含额度和中心 Cap 不能互相替代。
 
-### 1.14 Requests：审批与执行结果
+### 1.15 Requests：审批与执行结果
 
 Review 展示预算和成本中心两类申请，History 展示提交、审批、金额调整和重试等记录。
 
@@ -314,7 +360,7 @@ Review 展示预算和成本中心两类申请，History 展示提交、审批�
 
 **Approved 不等于 GitHub 已生效。**写回失败或主动关闭写回时，仍可能存在批准记录。个人中心变更可能将用户移出之前的中心；继承自组织或团队的关系不能简单按单用户处理。
 
-### 1.15 Console、排错与日常巡检
+### 1.16 Console、排错与日常巡检
 
 Console 显示带时间的工具执行与同步进度；AI 正在启动不必然阻止读取已缓存 dashboard。同步还会触发新版本检查，可用时顶部源码入口提示新版本。
 

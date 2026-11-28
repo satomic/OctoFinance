@@ -17,7 +17,7 @@ export function UnifiedDashboard({ refreshKey }: Props) {
   const ui = useUIState();
   const tab = ui.dashboardTab ?? "metrics";
   const setTab = useCallback(
-    (v: "metrics" | "ai" | "usage" | "costcenter" | "unassigned" | "budgets" | "requests" | "entteams") => ui.patch({ dashboardTab: v }),
+    (v: "metrics" | "routing" | "ai" | "usage" | "costcenter" | "unassigned" | "budgets" | "requests" | "entteams") => ui.patch({ dashboardTab: v }),
     [ui],
   );
 
@@ -31,6 +31,13 @@ export function UnifiedDashboard({ refreshKey }: Props) {
             onClick={() => setTab("metrics")}
           >
             {t("nav.dashMetrics")}
+          </button>
+          <button
+            className={`btn btn-small btn-toggle ${tab === "routing" ? "btn-toggle-active" : ""}`}
+            data-help-anchor="dashboard/routing"
+            onClick={() => setTab("routing")}
+          >
+            {t("routing.tab")}
           </button>
           <button
             className={`btn btn-small btn-toggle ${tab === "ai" ? "btn-toggle-active" : ""}`}
@@ -86,6 +93,8 @@ export function UnifiedDashboard({ refreshKey }: Props) {
 
       {tab === "metrics" ? (
         <Dashboard refreshKey={refreshKey} />
+      ) : tab === "routing" ? (
+        <Dashboard refreshKey={refreshKey} view="routing" />
       ) : tab === "costcenter" ? (
         <CostCenterDashboard refreshKey={refreshKey} />
       ) : tab === "unassigned" ? (

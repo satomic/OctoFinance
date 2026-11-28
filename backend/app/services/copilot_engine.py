@@ -61,6 +61,8 @@ Available data dimensions:
 - Billing: plan type, cost per seat, total cost, waste
 - Metrics: detailed IDE completions, chat usage, PR summaries (legacy API)
 - AI Credits: per-model breakdown of AI credit consumption, pricing, and costs (UBB)
+- Model Routing: how GitHub-hosted requests chose their model - manual, Auto, or Copilot Fusion (Standard/High/Max/Fast) - with requests, tokens and AI credits per routing mode (get_model_routing)
+- BYOK: requests Copilot CLI and the Copilot app sent to users' own model providers (local models or their own keys); not billed by GitHub, client telemetry only (get_byok_usage)
 - Budgets: UBB (Usage-Based Billing) AI credits budgets - Universal user-level budgets (default for all users), Individual user-level budgets (user-specific overrides), Enterprise/Cost center budgets (overage controls)
 - Enterprise Teams: enterprise-level groups of users, independent of organizations, that can hold Copilot Business licenses directly
 
@@ -91,6 +93,15 @@ Starting June 1, 2026, GitHub Copilot billing switched from Premium Requests to 
 User-level budgets are hard limits by default (prevent_further_usage=true). When a user hits their budget limit, they are blocked from consuming more AI credits.
 Use batch_create_user_budgets for bulk operations (onboarding teams, applying uniform limits to user groups).
 """
+
+
+def _is_stale_history_error(message: str) -> bool:
+    """The model API rejected history items recorded by another CLI connection.
+
+    Seen when a chat session created by one Copilot CLI version is resumed by
+    another: "400 input item ID does not belong to this connection".
+    """
+    return "does not belong to this connection" in (message or "").lower()
 
 
 def _clean_error(exc: BaseException | str) -> str:
@@ -754,6 +765,8 @@ class CopilotAIEngine:
                 else:
                     raise
 
+            produced = False
+            retried = False
             while True:
                 try:
                     event = await asyncio.wait_for(queue.get(), timeout=300)
@@ -762,6 +775,23 @@ class CopilotAIEngine:
                     break
                 if event is None:
                     break
+                if (event["type"] == "error" and not produced and not retried
+                        and _is_stale_history_error(event.get("content", ""))):
+                    # The resumed conversation was recorded by another Copilot CLI
+                    # connection (e.g. a different CLI version), and the model API
+                    # rejects its history. Start a fresh SDK session for this chat
+                    # session and resend; the chat history shown in OctoFinance stays.
+                    retried = True
+                    logger.warning("Session %s history was rejected (%s); creating a new SDK session and resending",
+                                   session_id, event.get("content"))
+                    unsubscribe()
+                    queue = asyncio.Queue()
+                    session = await self._retry_with_new_session(session_id, working_directory)
+                    await self._apply_model(session, session_id, model)
+                    unsubscribe = session.on(on_event)
+                    await session.send(message)
+                    continue
+                produced = True
                 yield event
         finally:
             unsubscribe()

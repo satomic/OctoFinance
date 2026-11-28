@@ -1,6 +1,6 @@
 # OctoFinance — Feature Details & API Reference
 
-> Applies to **v2.1.0**.
+> Applies to **v2.2.0**.
 
 ## Copilot SDK Agentic AI (Core)
 
@@ -23,11 +23,13 @@
 | | `find_inactive_users` | Find users inactive for N days with cost impact |
 | | `remove_user_seat` | Remove seats (auto-detects org vs. team assignment) |
 | | `add_team_member` | Add user to team for Copilot access |
-| **Usage** (8) | `get_usage_report` | Org-level usage from cached data |
+| **Usage** (10) | `get_usage_report` | Org-level usage from cached data |
 | | `get_users_usage_report` | User-level usage from cached data |
 | | `get_metrics_detail` | Detailed metrics (legacy API) |
 | | `get_ai_credit_usage` | Org-level AI credit breakdown from cache |
 | | `get_user_ai_usage` | Per-user AI usage from the ingested billing report CSV |
+| | `get_model_routing` | Manual / Auto / Copilot Fusion routing of hosted requests, with AI credits per mode |
+| | `get_byok_usage` | Local BYOK usage in Copilot CLI and the Copilot app |
 | | `fetch_org_usage_report` | Live org-level usage from GitHub API |
 | | `fetch_org_users_usage_report` | Live user-level usage from GitHub API |
 | | `fetch_ai_credit_usage` | Live AI credit data from GitHub API |

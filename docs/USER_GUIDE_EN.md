@@ -1,10 +1,10 @@
 # OctoFinance Complete User Guide
 
-Applies to **v2.1.0**. [简体中文](USER_GUIDE_CN.md)
+Applies to **v2.2.0**. [简体中文](USER_GUIDE_CN.md)
 
 OctoFinance brings GitHub Copilot seats, adoption, AI credits, billing and budgets into one workspace, with an AI assistant for analysis and operational tasks. This guide is organized around the three user roles.
 
-All screenshots use the **English interface and light theme**. Both language editions reuse the same images. A few older screenshots still show an earlier release, so tab counts and control positions may differ slightly from v2.1.0. Screenshots of role views and of tables that would otherwise contain real accounts use illustrative logins such as `alex-demo`; they are not actual users, budgets or grants.
+All screenshots use the **English interface and light theme**. Both language editions reuse the same images. A few older screenshots still show an earlier release, so tab counts and control positions may differ slightly from v2.2.0. Screenshots of role views and of tables that would otherwise contain real accounts use illustrative logins such as `alex-demo`; they are not actual users, budgets or grants.
 
 **Contents**
 
@@ -97,7 +97,7 @@ The browsing origin and callback origin must match. Cookies are not shared betwe
 
 | Entry | Purpose |
 |-------|---------|
-| Chat / Dashboard | AI conversation or eight dashboard tabs |
+| Chat / Dashboard | AI conversation or nine dashboard tabs |
 | All Time / Current Month | Collected history or the current billing cycle |
 | Settings | PATs, scheduling, CSV fetch parameters and SSO |
 | Console | Tool activity, sync progress and failures |
@@ -169,6 +169,8 @@ Find users inactive for 30 days. Create recommendations only; do not remove seat
 Which models consumed the most AI credits this month? Include the source period.
 List cost centers and budgets in example-enterprise without making changes.
 Explain shared cost center budgets versus per-member budgets before creating one.
+How is Copilot Fusion used, and how many AI credits does each Fusion level use?
+Who uses BYOK, which kind, and how much of their CLI usage is it?
 ```
 
 **Saved prompts.** Save routine questions instead of retyping them: click **Save** next to the chat box (or the **Save** tag when hovering one of your sent messages), give the prompt a title and optionally share it with the other admins. **Prompts** left of the chat box opens the library: click a prompt to insert it and adjust it before sending, or **Run** to send it right away. Shared prompts from other admins show *Shared by &lt;login&gt;* and can be used but not changed. Prompts are stored on the server (`data/saved_prompts.json`), so they follow you across browsers.
@@ -177,7 +179,7 @@ Explain shared cost center budgets versus per-member budgets before creating one
 
 Sessions can be created, switched, renamed and deleted. Send submits, Stop interrupts a response, and Clear clears the conversation. Sessions retain multi-turn context. Model selection affects subsequent messages, not business permissions.
 
-Tools cover seats, usage, billing, cost centers, budgets and Enterprise Teams. Some management operations are available through AI tools rather than dedicated forms. **Confirmation or approval can invoke real APIs.** Not every write necessarily creates the same pending-action entry. Confirm business authorization before removing seats, members, budgets or centers; audit logs are not a substitute for review.
+Tools cover seats, usage, billing, cost centers, budgets and Enterprise Teams. Two of them answer questions about model routing and BYOK, `get_model_routing` and `get_byok_usage`, with the same numbers as the [Model Routing & BYOK](#18-model-routing--byok) tab. Some management operations are available through AI tools rather than dedicated forms. **Confirmation or approval can invoke real APIs.** Not every write necessarily creates the same pending-action entry. Confirm business authorization before removing seats, members, budgets or centers; audit logs are not a substitute for review.
 
 ### 1.7 Usage Metrics
 
@@ -194,13 +196,57 @@ This view uses API usage and seat data to answer whether Copilot is being used, 
 | Seat Management | Accounts, plans, teams, assignment dates, last activity and pending cancellation |
 | Top Active Users | Highly active users within the collected scope |
 
+The model table has three measures. **Interactions** come from client telemetry and also count BYOK prompts under the same model name. **Hosted requests** are the requests that went through GitHub. **AI credits** come from billing; rows billed as `Auto: <model>` or `Fusion (High): <model>` are added to their model. When BYOK was used in the selected range, a note above the table gives the approximate number of BYOK requests. How each request chose its model is on the [Model Routing & BYOK](#18-model-routing--byok) tab.
+
 Filter by organization, enterprise team, user and date. Teams are joined by GitHub login against synced rosters. Some filtered aggregates are rebuilt from user-level reports and need not exactly match unfiltered organization summaries.
 
 Seat cost and waste are estimates, not final invoices. Inactivity does not automatically justify removal: check onboarding, leave, responsibilities and assignment method. Code volume and acceptance rate should not be used alone to assess individual performance.
 
-### 1.8 AI Usage and Input/Output/Cache
+### 1.8 Model Routing & BYOK
 
-This tab uses detailed AI credit CSV data. Check coverage first, then filter organizations, cost centers, teams, users and dates. Review credits, cost, daily trends and model/organization breakdowns. User tables include quota, active days and Auto model share. Sortable headings support comparisons.
+This tab sits between Usage Metrics and AI Usage (`#/dashboard/routing`). It shows how Copilot chose the model for each request, and how much work goes to models that users bring themselves. It uses the same filters as Usage Metrics, and the two tabs share them. The data comes from Sync Data. The fields exist in Copilot usage metrics reports from late 2026, so run Sync Data after upgrading; for older periods each section explains that no data is available.
+
+![English light-theme Model Routing section with requests and AI credits per routing mode](../images/model_routing_en.png)
+
+**Model Routing (Auto / Copilot Fusion)** counts the requests that went through GitHub, split by how the model was chosen:
+
+| Routing | Meaning |
+|---------|---------|
+| Manual (specific model) | The user picked a model |
+| Product selected | Copilot code review and cloud agent chose the model |
+| Auto | Auto picked the model |
+| Fusion Standard / High / Max / Fast | Copilot Fusion effort levels; Fast is used only by VS Code inline chat |
+| Unknown | The report gave no selection mode |
+
+The section shows KPIs (hosted requests, Fusion share, Auto share, and enterprise custom model requests when there are any), a daily chart stacked by routing, a table per routing mode, the Fusion share per client, and the models Auto and Fusion used. Read it with these points in mind:
+
+- Requests are successful model calls. One prompt can make several, especially in agent mode, so they are not a prompt count.
+- **AI credits** per routing come from billing, where Fusion is billed as `Fusion (High): <model>` and Auto as `Auto: <model>`. Specifically requested models are billed under the plain model name; their credits, including code review and cloud agent, are on the Manual row. Credits cover the billing month shown above the table, not the exact date range. With a user or team filter, credits show `—`, because billing has no user dimension.
+- Copilot CLI reports Auto as Copilot Fusion (Auto Balance as Fusion Standard, Auto Intelligence as Fusion High). Fusion Standard can also include Auto Balance requests from clients without Fusion support, so do not measure Fusion adoption from Fusion Standard alone.
+- Fusion picks the model for each request, so one effort level often appears with several models. Fusion Max can cost many times more than Fusion Standard for the same prompt; the per-mode credits and the client table show who uses it.
+
+![English light-theme BYOK section with requests by kind and per-user BYOK share](../images/byok_en.png)
+
+**Bring Your Own Key (BYOK)** covers requests that Copilot CLI and the Copilot app sent straight to a provider the user configured:
+
+| Kind | Meaning |
+|------|---------|
+| Local model (user-run, e.g. Ollama) | A model server the user runs, such as Ollama or LM Studio |
+| Copilot-managed local model | A local model that Copilot installs and runs |
+| Local model via Auto | A local model chosen by Auto |
+| Own key (hosted provider) | The user's own key for a hosted model provider |
+
+The section shows BYOK requests, BYOK users and the BYOK share of all CLI and app requests, a daily chart of requests and users, a table by kind and surface, and a per-user table with each user's BYOK share.
+
+- BYOK is reported from client telemetry in Copilot CLI and the Copilot app only. IDEs are not covered, telemetry can be turned off, and some local providers report no tokens, so the numbers are a lower bound. No model names are reported.
+- BYOK requests are part of the CLI and app totals, not extra usage. GitHub does not bill them, so they never appear in AI credits; the provider may still charge.
+- Enterprise custom models are configured by enterprise or organization owners and go through GitHub. They are counted under Model Routing (the custom model requests KPI), not here.
+
+**Counting across organizations.** A user who belongs to several organizations appears with their full activity in each organization's report. When more than one organization is selected, both sections count every user and day once, so a user's requests are not multiplied by their number of organizations. With a single organization, its own report is used and gives the same result.
+
+### 1.9 AI Usage and Input/Output/Cache
+
+This tab uses detailed AI credit CSV data. Check coverage first, then filter organizations, cost centers, teams, users and dates. Review credits, cost, daily trends and model/organization breakdowns. User tables include quota, active days and Auto / Fusion share. Models billed through Auto or Copilot Fusion carry a tag (**Auto**, **Fusion Standard**, **Fusion High**, **Fusion Max**), so a model used through Fusion and the same model picked by hand appear as separate rows. Sortable headings support comparisons.
 
 ![English light-theme AI Usage tab with credit KPIs and the daily credit trend](../images/ai_usage_en.png)
 
@@ -215,7 +261,7 @@ This tab uses detailed AI credit CSV data. Check coverage first, then filter org
 
 These metrics have totals, trends and model/user detail. Missing, blank or invalid values display **Not reported**; a reported zero displays `0`. Mixed old/new exports sum reported values only, so coverage may be smaller than for credits and cost. Missing does not mean zero consumption. Existing stored CSVs containing the columns need no reimport.
 
-### 1.9 Usage Report
+### 1.10 Usage Report
 
 Usage Report focuses on products and SKUs, whereas AI Usage focuses on models. It shows daily amounts, product/SKU breakdowns, organization/center totals and user-level billed usage. Use the product, SKU, organization, center, team, user and date filters available on the tab.
 
@@ -229,7 +275,7 @@ Usage Report focuses on products and SKUs, whereas AI Usage focuses on models. I
 
 Reconcile using the same period, scope and gross/net basis. AI Usage gross, Usage Report net, estimated seat costs and consumed budgets may overlap; do not simply add them into a total invoice.
 
-### 1.10 Cost Centers, Cap and Ownership
+### 1.11 Cost Centers, Cap and Ownership
 
 ![English light-theme cost center list with resource tags, AI Credit Cap toggles and the user to cost center mapping](../images/cost_centers_en.png)
 
@@ -252,7 +298,7 @@ Multiple owners and multiple centers per owner are supported. Revoking ownership
 
 ![English light-theme Share Report dialog with the share link, public and password-protected access options](../images/cc_shares.png)
 
-### 1.11 Unassigned Users
+### 1.12 Unassigned Users
 
 Candidates are collected Copilot seat holders who are not in an active cost center, not the full enterprise directory and not users without seats. Archived/deleted centers do not count as an active assignment.
 
@@ -265,7 +311,7 @@ Candidates are collected Copilot seat holders who are not in an active cost cent
 
 Direct enterprise-team seats can participate even without organization membership. An empty list can mean everyone is assigned or data is missing. Assignment changes real GitHub resources.
 
-### 1.12 Enterprise Teams
+### 1.13 Enterprise Teams
 
 Review team members, assigned organizations, matched seats, active users, usage and estimated cost. Expand members for detail; a separate section identifies seat holders outside every team. Dedicated Sync refreshes rosters used by Enterprise Team and No enterprise team filters elsewhere.
 
@@ -275,7 +321,7 @@ GitHub usage does not carry a native enterprise-team dimension; OctoFinance join
 
 Creation, updates and member/organization assignment are available through administrator AI tools with write permissions. Team model availability policy management is not currently supported.
 
-### 1.13 Budgets
+### 1.14 Budgets
 
 Filter enterprise budgets by scope and search. Review amount, consumed, remaining, percentage and hard/soft limit; use live refresh where needed and inspect source status.
 
@@ -293,7 +339,7 @@ AI tools support creation, updates, deletion and batch individual budgets; indiv
 
 Copilot budgets use monthly cycles and dollar amounts. A hard limit blocks further applicable use at the limit; a soft limit is not equivalent to blocking. Personal budgets, included credits and center Cap settings do not replace one another.
 
-### 1.14 Requests: Review and Provisioning
+### 1.15 Requests: Review and Provisioning
 
 Review contains budget and cost center requests. History records submissions, decisions, amount changes and retries.
 
@@ -314,7 +360,7 @@ Review contains budget and cost center requests. History records submissions, de
 
 **Approved is not proof that GitHub changed.** Disabled write-back or provisioning failure can leave an approved local record. Direct user reassignment can move the user out of the previous center. Organization/team-inherited membership cannot simply be changed as a direct user assignment.
 
-### 1.15 Console, Troubleshooting and Routine Checks
+### 1.16 Console, Troubleshooting and Routine Checks
 
 Console shows timestamped tool activity and sync progress. AI startup does not necessarily prevent viewing cached dashboards. Sync also triggers a release check; the source-code entry can indicate a newer version.
 

@@ -1,6 +1,6 @@
 # OctoFinance — Responsible AI & Security
 
-> Applies to **v2.1.0**.
+> Applies to **v2.2.0**.
 
 ## Responsible AI (RAI) Notes
 

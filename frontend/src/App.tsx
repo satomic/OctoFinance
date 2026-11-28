@@ -28,6 +28,7 @@ const MIN_PANEL = 80;
 // English names of the dashboard tabs, given to the help assistant as context
 const DASHBOARD_TAB_NAMES = {
   metrics: "Usage Metrics",
+  routing: "Model Routing & BYOK",
   ai: "AI Usage",
   usage: "Usage Report",
   costcenter: "Cost Centers",

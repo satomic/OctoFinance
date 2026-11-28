@@ -17,9 +17,16 @@ import type { AiUsageSection, UsageReportSection } from "../types";
 const COLORS = ["#58a6ff", "#3fb950", "#d29922", "#f85149", "#bc8cff", "#f778ba", "#79c0ff", "#56d364"];
 const TOOLTIP_STYLE = { background: "var(--bg-secondary)", border: "1px solid var(--border)", borderRadius: 8, fontSize: 12 };
 
-/* GitHub reports auto-selected models as "Auto: <model name>" */
-const isAutoModel = (model: string) => model.trim().toLowerCase().startsWith("auto:");
-const shortModel = (model: string) => model.split(":").pop()?.trim() || model;
+/* GitHub bills routed models as "Auto: <model name>" or "Fusion (<tier>): <model name>" */
+const ROUTED_PREFIX = /^(auto|fusion\s*\(([^)]*)\))\s*:\s*/i;
+/** "Auto", "Fusion High", ... for a routed model; null for a specifically requested one. */
+const routeTag = (model: string): string | null => {
+  const m = model.trim().match(ROUTED_PREFIX);
+  if (!m) return null;
+  return m[2] === undefined ? "Auto" : `Fusion ${m[2].trim()}`;
+};
+const isAutoModel = (model: string) => routeTag(model) !== null;
+const shortModel = (model: string) => model.trim().replace(ROUTED_PREFIX, "") || model;
 const fmtCredits = (v: number) => v.toLocaleString(undefined, { maximumFractionDigits: 2 });
 
 function autoSharePct(models: { model: string; requests: number }[]): number {
@@ -242,7 +249,11 @@ function AiUsageContent({ data }: { data: AiUsageSection }) {
                           <td className="user-name">
                             <span className="dash-dot" style={{ background: COLORS[i % COLORS.length] }} />
                             {shortModel(m.model)}
-                            {isAutoModel(m.model) && <span className="dash-badge dash-badge-muted">{t("csvDash.autoTag")}</span>}
+                            {isAutoModel(m.model) && (
+                              <span className="dash-badge dash-badge-muted">
+                                {routeTag(m.model) === "Auto" ? t("csvDash.autoTag") : routeTag(m.model)}
+                              </span>
+                            )}
                           </td>
                           <td>{fmtCredits(m.requests)}</td>
                           <td>
@@ -336,7 +347,7 @@ function AiUsageContent({ data }: { data: AiUsageSection }) {
                         <td className="model-tags">
                           {u.models.slice(0, 3).map((m) => (
                             <span key={m.model} className="dash-badge dash-badge-muted">
-                              {shortModel(m.model)}: {fmtCredits(m.requests)}
+                              {routeTag(m.model) ? `${routeTag(m.model)} · ` : ""}{shortModel(m.model)}: {fmtCredits(m.requests)}
                             </span>
                           ))}
                         </td>

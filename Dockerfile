@@ -11,10 +11,11 @@
 #   * The Copilot Python SDK is a pure-Python wheel; the Copilot CLI
 #     is baked into the image and pointed to via COPILOT_CLI_PATH so the SDK
 #     never needs to auto-download it at runtime.
-#   * Both the Copilot CLI and the Copilot Python SDK default to their latest
-#     release at build time (same as Dockerfile-go). Pin either for a
-#     reproducible build or a rollback:
-#       --build-arg COPILOT_CLI_VERSION=1.0.93 --build-arg COPILOT_SDK_VERSION=1.0.17
+#   * The Copilot Python SDK defaults to its latest release at build time; the
+#     Copilot CLI defaults to 1.0.112, the newest release that speaks the SDK's
+#     protocol v3 (CLI 1.0.113 and later speak v4, which SDK 1.0.x rejects).
+#     Pin either for a reproducible build or a rollback:
+#       --build-arg COPILOT_CLI_VERSION=1.0.112 --build-arg COPILOT_SDK_VERSION=1.0.35
 #   * The CLI binary is a self-contained executable — no Node.js is needed at runtime.
 #   * The frontend and cli stages run on the build host's platform ($BUILDPLATFORM):
 #     their output (static files / a downloaded binary picked by TARGETARCH) does
@@ -38,11 +39,12 @@ RUN npm run build
 # installs no packages and needs no distro package mirror.
 FROM --platform=$BUILDPLATFORM alpine:3.22 AS cli
 ARG TARGETARCH
-# "latest" (default) or a release such as 1.0.93. Must speak the Copilot Python
-# SDK's protocol version (protocol v3 for SDK 1.0.x). "latest" is resolved through
-# the /releases/latest redirect to /releases/tag/v<version>; the checksum is
-# verified against that release's SHA256SUMS.txt for every architecture.
-ARG COPILOT_CLI_VERSION=latest
+# A release such as 1.0.112 (default), or "latest". Must speak the Copilot Python
+# SDK's protocol version: protocol v3 for SDK 1.0.x, spoken by CLI 1.0.112 and
+# earlier (1.0.113 and later speak v4, and the SDK refuses to start). "latest" is
+# resolved through the /releases/latest redirect to /releases/tag/v<version>; the
+# checksum is verified against that release's SHA256SUMS.txt for every architecture.
+ARG COPILOT_CLI_VERSION=1.0.112
 RUN set -eux; \
     case "${TARGETARCH}" in \
         amd64) asset="copilot-linux-x64.tar.gz" ;; \

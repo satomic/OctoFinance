@@ -10,12 +10,15 @@ import { UserFilterSelect } from "./UserFilterSelect";
 import { SortTh } from "./SortTh";
 import { useSortableRows } from "../hooks/useSortableRows";
 import { currentMonthRange } from "../utils/period";
+import { ByokPanel, ModelRoutingPanel } from "./RoutingByokPanels";
 
 const COLORS = ["#58a6ff", "#3fb950", "#d29922", "#f85149", "#bc8cff", "#f778ba", "#79c0ff", "#56d364"];
 const TOOLTIP_STYLE = { background: "var(--bg-secondary)", border: "1px solid var(--border)", borderRadius: 8, fontSize: 12 };
 
 interface Props {
   refreshKey: number;
+  /** "metrics": the Usage Metrics tab; "routing": the Model Routing & BYOK tab. Both share the filters. */
+  view?: "metrics" | "routing";
 }
 
 /* ---------- Collapsible Section ---------- */
@@ -37,7 +40,7 @@ function Section({ sectionKey, title, defaultOpen = true, children }: { sectionK
 }
 
 /* ---------- Main Dashboard ---------- */
-export function Dashboard({ refreshKey }: Props) {
+export function Dashboard({ refreshKey, view = "metrics" }: Props) {
   const { t } = useI18n();
   const ui = useUIState();
   const selectedOrgs = ui.dashboardSelectedOrgs;
@@ -228,7 +231,21 @@ export function Dashboard({ refreshKey }: Props) {
       {loading && !data && <div className="dashboard-loading">{t("loading")}</div>}
       {!loading && !hasData && <div className="dashboard-empty">{t("dashboard.noData")}</div>}
 
-      {hasData && (
+      {hasData && view === "routing" && (
+        <>
+          {/* ===== Section: Model Routing (Auto / Copilot Fusion) ===== */}
+          <Section sectionKey="modelRouting" title={t("routing.title")}>
+            <ModelRoutingPanel routing={data.model_routing} creditPeriod={data.ai_credit_period} />
+          </Section>
+
+          {/* ===== Section: Bring Your Own Key ===== */}
+          <Section sectionKey="byok" title={t("byok.title")}>
+            <ByokPanel byok={data.byok} />
+          </Section>
+        </>
+      )}
+
+      {hasData && view === "metrics" && (
         <>
           {/* ===== KPI Cards ===== */}
           <div className="dashboard-kpi">
@@ -518,6 +535,11 @@ export function Dashboard({ refreshKey }: Props) {
                     .replace("{usage}", `${data.date_range.start} ~ ${data.date_range.end}`)
                     .replace("{credit}", data.ai_credit_period || "-")}
                 </div>
+                {(data.byok?.total_requests ?? 0) > 0 && (
+                  <div className="chart-hint" data-testid="model-usage-byok-hint">
+                    {t("routing.modelUsageByokHint").replace("{n}", (data.byok?.total_requests ?? 0).toLocaleString())}
+                  </div>
+                )}
                 {data.model_usage.length > 0 ? (
                   <div className="dashboard-table-wrap">
                     <table className="dashboard-table">
@@ -527,6 +549,7 @@ export function Dashboard({ refreshKey }: Props) {
                           <SortTh label={t("csvDash.model")} sortKey="model" sorter={modelSorter} />
                           <SortTh label={t("etDash.colInteractions")} sortKey="interactions" sorter={modelSorter} />
                           <SortTh label={t("csvDash.share")} sortKey="share" sorter={modelSorter} />
+                          <SortTh label={t("routing.hostedRequests")} sortKey="hosted_requests" sorter={modelSorter} title={t("routing.hostedRequestsTip")} />
                           <SortTh label={t("csvDash.requests")} sortKey="ai_credits" sorter={modelSorter} />
                         </tr>
                       </thead>
@@ -549,6 +572,7 @@ export function Dashboard({ refreshKey }: Props) {
                                   <span className="quota-bar-label">{pct.toFixed(1)}%</span>
                                 </div>
                               </td>
+                              <td>{(m.hosted_requests ?? 0).toLocaleString()}</td>
                               <td>{m.ai_credits.toLocaleString(undefined, { maximumFractionDigits: 2 })}</td>
                             </tr>
                           );
@@ -560,6 +584,7 @@ export function Dashboard({ refreshKey }: Props) {
                           <td className="user-name">{t("csvDash.total")}</td>
                           <td>{modelInteractionTotal.toLocaleString()}</td>
                           <td>100%</td>
+                          <td>{data.model_usage.reduce((s, m) => s + (m.hosted_requests ?? 0), 0).toLocaleString()}</td>
                           <td>{data.model_usage.reduce((s, m) => s + m.ai_credits, 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}</td>
                         </tr>
                       </tfoot>

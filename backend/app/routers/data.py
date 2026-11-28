@@ -111,16 +111,26 @@ def _with_user_filter(base: "MemberFilter | None", user: str) -> "MemberFilter |
     return _AllOfFilter([base, {login}])
 
 
+from ..services.routing_byok import (  # noqa: E402  (names kept for the dashboard and tests)
+    aggregate as routing_aggregate,
+    billing_route as _billing_route,
+    byok_users,
+)
+
+
+def _byok_users(selected_orgs: list[str], member_filter: "MemberFilter | None",
+                date_from: str = "", date_to: str = "") -> list[dict]:
+    """Users with local BYOK activity in the range (see routing_byok.byok_users)."""
+    return byok_users(data_collector.load_latest, selected_orgs, member_filter, date_from, date_to)
+
+
 def _model_key(model: str) -> str:
     """Slug a model name so billing and usage-metrics spellings collapse together.
 
-    "Claude Opus 5" and "Auto: Claude Opus 5" both become "claude-opus-5", which
-    is how the usage metrics API already reports it.
+    "Claude Opus 5", "Auto: Claude Opus 5" and "Fusion (High): Claude Opus 5" all
+    become "claude-opus-5", which is how the usage metrics API already reports it.
     """
-    s = (model or "").strip().lower()
-    if s.startswith("auto:"):
-        s = s[len("auto:"):].strip()
-    return re.sub(r"[\s_]+", "-", s)
+    return re.sub(r"[\s_]+", "-", _billing_route(model)[1].lower())
 
 
 def _enterprise_team_options() -> list[dict]:
@@ -654,6 +664,9 @@ async def get_dashboard(
         date_start = rebuilt["date_start"]
         date_end = rebuilt["date_end"]
 
+    # Routing and BYOK count each (user, day) once across organizations.
+    routing_byok = routing_aggregate(data_collector.load_latest, selected, member_filter, date_from, date_to)
+
     # --- AI credit detail ---
     # Billed per calendar month with no day dimension, so a month is either
     # wholly in or wholly out of the selected range.
@@ -686,16 +699,25 @@ async def get_dashboard(
     # Merge AI credit totals into model_usage. The billing API reports display
     # names ("Claude Opus 5", "Auto: GPT-5.4") while the usage metrics API reports
     # slugs ("claude-opus-5", "gpt-5.4"), so both sides are joined on a slug key.
+    # "Fusion (High): GPT-6.1 Terra" joins "gpt-6.1-terra" the same way.
     credits_by_key: dict[str, float] = defaultdict(float)
+    credits_by_mode: dict[str, float] = defaultdict(float)
     for m, pd in pr_detail_map.items():
         credits_by_key[_model_key(m)] += pd["gross_qty"]
+        credits_by_mode[_billing_route(m)[0]] += pd["gross_qty"]
+    # model_usage comes from client telemetry (totals_by_model_feature), which also
+    # counts local BYOK prompts under the model name. hosted_requests is the
+    # server-side count of requests that went through GitHub (totals_by_client).
+    hosted_requests = routing_byok.hosted_requests_by_model()
     for entry in model_usage:
+        entry["hosted_requests"] = hosted_requests.get(entry["model"], 0)
         entry["ai_credits"] = credits_by_key.pop(_model_key(entry["model"]), 0)
     for m, pd in pr_detail_map.items():
         qty = credits_by_key.pop(_model_key(m), None)
         if qty:
-            model_usage.append({"model": m, "interactions": 0, "code_gen": 0, "code_accept": 0,
-                                "loc_suggested": 0, "loc_accepted": 0, "ai_credits": qty})
+            # Credits of every routing of the model are summed under its plain name.
+            model_usage.append({"model": _billing_route(m)[1], "interactions": 0, "code_gen": 0, "code_accept": 0,
+                                "loc_suggested": 0, "loc_accepted": 0, "hosted_requests": 0, "ai_credits": qty})
 
     # --- Top users from usage_users (enhanced) ---
     user_agg: dict[str, dict] = defaultdict(lambda: {
@@ -791,6 +813,8 @@ async def get_dashboard(
         "code_completions": code_completions,
         "ai_credit_detail": ai_credit_detail,
         "ai_credit_period": ai_credit_period,
+        "model_routing": routing_byok.routing_output(credits_by_mode),
+        "byok": routing_byok.byok_output(_byok_users(selected, member_filter, date_from, date_to)),
         "chat_stats": chat_stats,
         "top_users": top_users,
         "orgs": all_org_names,

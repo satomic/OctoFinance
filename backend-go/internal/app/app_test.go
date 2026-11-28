@@ -71,8 +71,8 @@ func TestSyntheticBillingPicksMajorityPlan(t *testing.T) {
 
 func TestToolsRegisteredInPythonOrder(t *testing.T) {
 	names := ToolNames()
-	if len(names) != 44 {
-		t.Fatalf("expected 44 tools, got %d", len(names))
+	if len(names) != 46 {
+		t.Fatalf("expected 46 tools, got %d", len(names))
 	}
 	if names[0] != "get_all_seats" || names[len(names)-1] != "sync_data" {
 		t.Errorf("unexpected order: first=%s last=%s", names[0], names[len(names)-1])

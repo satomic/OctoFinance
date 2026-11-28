@@ -157,6 +157,40 @@ export interface SeatInfo {
   seats: SeatRecord[];
 }
 
+/** How GitHub-hosted model requests were routed (usage metrics `model_selection_mode`). */
+export type ModelSelectionMode =
+  | "user_selected" | "product_selected" | "auto"
+  | "fusion_standard" | "fusion_high" | "fusion_max" | "fusion_fast"
+  | "unknown" | string;
+
+export interface RoutingTokenCounts { requests: number; prompt_tokens: number; output_tokens: number }
+
+/** Copilot Fusion / Auto routing, from `totals_by_client[].totals_by_model[]` (server-side). */
+export interface ModelRoutingSection {
+  available: boolean;
+  total_requests: number;
+  fusion_requests: number;
+  auto_requests: number;
+  custom_model_requests: number;
+  /** ai_credits is null when billing has no counterpart (product_selected, unknown, or a user/team filter). */
+  modes: (RoutingTokenCounts & { mode: ModelSelectionMode; ai_credits: number | null })[];
+  models: (RoutingTokenCounts & { mode: ModelSelectionMode; model: string; custom_requests: number })[];
+  clients: { client: string; requests: number; fusion_requests: number }[];
+  daily: { day: string; requests: Record<string, number> }[];
+}
+
+/** Local BYOK in Copilot CLI and the Copilot app, from `totals_by_local_byok` (client telemetry, a lower bound). */
+export interface ByokSection {
+  available: boolean;
+  total_requests: number;
+  cli_requests: number;
+  app_requests: number;
+  active_users: number;
+  kinds: (RoutingTokenCounts & { byok_kind: string; surface: string; prompts: number })[];
+  daily: { day: string; users: number; requests: number }[];
+  users: { user: string; byok_requests: number; byok_days: number; cli_requests: number; app_requests: number; kinds: string[] }[];
+}
+
 export interface DashboardData {
   kpi: DashboardKPI;
   seat_info: SeatInfo;
@@ -167,12 +201,15 @@ export interface DashboardData {
     loc_suggested: number; loc_accepted: number;
   }[];
   feature_usage: { feature: string; interactions: number; code_gen: number; code_accept: number; loc_suggested: number; loc_accepted: number }[];
-  model_usage: { model: string; interactions: number; code_gen: number; code_accept: number; loc_suggested: number; loc_accepted: number; ai_credits: number }[];
+  /** interactions come from client telemetry and include local BYOK prompts; hosted_requests counts GitHub-hosted model requests only. */
+  model_usage: { model: string; interactions: number; code_gen: number; code_accept: number; loc_suggested: number; loc_accepted: number; hosted_requests?: number; ai_credits: number }[];
   ide_usage: { ide: string; interactions: number; code_gen: number; code_accept: number; loc_suggested: number; loc_accepted: number }[];
   language_usage: { language: string; code_gen: number; code_accept: number; loc_suggested: number; loc_accepted: number }[];
   code_completions: { language: string; suggestions: number; acceptances: number; lines_suggested: number; lines_accepted: number; engaged_users: number }[];
   ai_credit_detail: { model: string; gross_qty: number; discount_qty: number; net_qty: number; gross_amount: number; net_amount: number }[];
   ai_credit_period: string;
+  model_routing?: ModelRoutingSection;
+  byok?: ByokSection;
   chat_stats: { ide_chats: number; ide_copy_events: number; ide_insertion_events: number; dotcom_chats: number; pr_summaries: number };
   top_users: { user: string; interactions: number; code_gen: number; code_accept: number; loc_suggested: number; loc_accepted: number; days_active: number; used_agent: boolean; used_chat: boolean }[];
   orgs: string[];

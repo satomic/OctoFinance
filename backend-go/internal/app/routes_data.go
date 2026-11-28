@@ -202,13 +202,12 @@ func dataSortLower(list []string) {
 
 var dataModelKeyRE = regexp.MustCompile(`[\s_]+`)
 
-// dataModelKey slugs a model name so billing and usage-metrics spellings collapse.
+// dataModelKey slugs a model name so billing and usage-metrics spellings collapse:
+// "Claude Opus 5", "Auto: Claude Opus 5" and "Fusion (High): Claude Opus 5" all
+// become "claude-opus-5".
 func dataModelKey(model string) string {
-	s := strings.ToLower(strings.TrimSpace(model))
-	if strings.HasPrefix(s, "auto:") {
-		s = strings.TrimSpace(s[len("auto:"):])
-	}
-	return dataModelKeyRE.ReplaceAllString(s, "-")
+	_, plain := dataBillingRoute(model)
+	return dataModelKeyRE.ReplaceAllString(strings.ToLower(plain), "-")
 }
 
 // ---------------------------------------------------------------------------

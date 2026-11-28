@@ -124,6 +124,25 @@ func usageTools(tc *ToolCtx) []copilot.Tool {
 				return usageToolUserAIUsage(a.Str("user"), a.Str("org"))
 			}),
 
+		defineTool("get_model_routing",
+			"Get how GitHub-hosted Copilot model requests were routed, from cached usage metrics "+
+				"(synced during last Sync Data): manual model selection (user_selected), Auto, and the "+
+				"Copilot Fusion effort levels (fusion_standard, fusion_high, fusion_max, fusion_fast). "+
+				"Returns request and token counts and share per routing mode, AI credits per routing mode "+
+				"(from billing), per-client Fusion share, the underlying models Auto/Fusion used, enterprise "+
+				"custom model requests, and a daily trend. Use it for Copilot Fusion adoption, Fusion vs Auto "+
+				"vs manual selection, or the cost of Fusion High/Max. Filter by org, user and date range.",
+			routingQueryParams, func(a Args) any { return modelRoutingResult(collector, a) }),
+
+		defineTool("get_byok_usage",
+			"Get local Bring Your Own Key (BYOK) usage from cached usage metrics: requests Copilot CLI "+
+				"and the Copilot app sent straight to a user-configured provider (a local model such as "+
+				"Ollama, a Copilot-managed local model, or the user's own key for a hosted provider). "+
+				"Returns BYOK request totals, the BYOK share of CLI + app requests, a breakdown by BYOK kind "+
+				"and surface, a daily trend and per-user BYOK usage. BYOK is not billed by GitHub. "+
+				"Filter by org, user and date range.",
+			routingQueryParams, func(a Args) any { return byokUsageResult(collector, a) }),
+
 		defineTool("fetch_org_usage_report",
 			"Fetch LIVE org-level Copilot usage report directly from GitHub API. "+
 				"Provide a specific day (YYYY-MM-DD) to get a 1-day report, or leave day empty "+

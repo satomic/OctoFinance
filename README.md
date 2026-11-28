@@ -305,12 +305,12 @@ AI Usage also displays the CSV fields `input`, `output`, `cache_read` and `cache
 ```
 ┌────────────────────────────────────────────────────────────────────┐
 │              React Frontend (Vite + TypeScript)                     │
-│   AI Chat (SSE) · Dashboard (8 tabs) · Action Panel · Auth         │
+│   AI Chat (SSE) · Dashboard (9 tabs) · Action Panel · Auth         │
 └──────────────────────────┬─────────────────────────────────────────┘
                 SSE / REST │
 ┌──────────────────────────┴─────────────────────────────────────────┐
 │              FastAPI Backend (Python 3.13+)                         │
-│   Copilot SDK AI Engine (44 tools) · Auth · Sync · PAT Manager     │
+│   Copilot SDK AI Engine (46 tools) · Auth · Sync · PAT Manager     │
 │   Data Collector · Audit Log · Budget Management                   │
 └──────────────────────────┬─────────────────────────────────────────┘
                            │

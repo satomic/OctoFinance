@@ -47,6 +47,12 @@ Available data dimensions:
 - Metrics: detailed IDE completions, chat usage, PR summaries (legacy API)
 - AI Credits: per-model breakdown of AI credit consumption,
   pricing, and costs (UBB - Usage-Based Billing)
+- Model Routing: how GitHub-hosted requests chose their model - manual, Auto,
+  or Copilot Fusion (Standard/High/Max/Fast) - with requests, tokens and AI
+  credits per routing mode (get_model_routing)
+- BYOK: requests Copilot CLI and the Copilot app sent to users' own model
+  providers (local models or their own keys); not billed by GitHub, client
+  telemetry only (get_byok_usage)
 
 Copilot AI credits (UBB, effective June 1, 2026):
 Each Copilot plan includes a monthly allowance of AI credits per user; Copilot
@@ -81,49 +87,51 @@ live data directly from GitHub API for a specific day or the latest 28-day perio
 | 7 | `get_metrics_detail` | Read (Cached) | Get detailed Copilot metrics (legacy API) including IDE code completions, chat usage, PR summaries, and per-editor/model breakdown. |
 | 8 | `get_ai_credit_usage` | Read (Cached) | Get AI credit usage from cached data. Shows per-model breakdown: model names, credit quantities, pricing, gross/discount/net amounts. |
 | 9 | `get_user_ai_usage` | Read (CSV) | Get per-user AI usage from the ingested billing report CSV (`data/ai_usage_csv/ai_usage_latest.csv`). Shows each user's daily AI credit consumption by AI model, including costs, quota usage, and active days. |
-| 10 | `fetch_org_usage_report` | Read (Live) | Fetch LIVE org-level usage report directly from GitHub API. Supports specific day or 28-day report. Data available from Oct 10, 2025 onward. |
-| 11 | `fetch_org_users_usage_report` | Read (Live) | Fetch LIVE user-level usage report directly from GitHub API. Supports specific day or 28-day report. |
-| 12 | `fetch_ai_credit_usage` | Read (Live) | Fetch LIVE AI credit usage from GitHub API. Supports historical queries (year/month, up to 24 months). |
+| 10 | `get_model_routing` | Read (Cached) | How GitHub-hosted requests were routed (usage metrics `totals_by_client`): manual, Auto and Copilot Fusion effort levels, with requests, tokens, share and AI credits per routing mode, per-client Fusion share, the models behind Auto/Fusion and a daily trend. Filters: org, user, date range. |
+| 11 | `get_byok_usage` | Read (Cached) | Local BYOK usage (usage metrics `totals_by_local_byok`): requests Copilot CLI and the Copilot app sent to users' own providers, by BYOK kind and surface, daily trend and per user, with the BYOK share of CLI + app requests. Filters: org, user, date range. |
+| 12 | `fetch_org_usage_report` | Read (Live) | Fetch LIVE org-level usage report directly from GitHub API. Supports specific day or 28-day report. Data available from Oct 10, 2025 onward. |
+| 13 | `fetch_org_users_usage_report` | Read (Live) | Fetch LIVE user-level usage report directly from GitHub API. Supports specific day or 28-day report. |
+| 14 | `fetch_ai_credit_usage` | Read (Live) | Fetch LIVE AI credit usage from GitHub API. Supports historical queries (year/month, up to 24 months). |
 
 ### Billing & ROI Tools (`backend/app/tools/billing_tools.py`)
 
 | # | Tool | Type | Description |
 |---|------|------|-------------|
-| 13 | `get_cost_overview` | Read | Get cost overview across organizations. Shows total seats, active seats, wasted seats, monthly cost, estimated waste, and utilization percentage. |
-| 14 | `calculate_roi` | Read | Calculate ROI metrics: cost per active user, suggestions per dollar, acceptance rate, and efficiency metrics per organization. |
+| 15 | `get_cost_overview` | Read | Get cost overview across organizations. Shows total seats, active seats, wasted seats, monthly cost, estimated waste, and utilization percentage. |
+| 16 | `calculate_roi` | Read | Calculate ROI metrics: cost per active user, suggestions per dollar, acceptance rate, and efficiency metrics per organization. |
 
 ### Action & Recommendation Tools (`backend/app/tools/action_tools.py`)
 
 | # | Tool | Type | Description |
 |---|------|------|-------------|
-| 15 | `batch_remove_seats` | Write | Batch remove Copilot seats. Auto-detects org-level vs. team-level. Records action in audit log. Requires admin confirmation. |
-| 16 | `record_recommendation` | Write | Record an AI-generated recommendation for admin review. Supports types: remove_seats, send_reminder, upgrade_plan, downgrade_plan. Stored in Action Panel. |
-| 17 | `get_recommendations` | Read | Get recorded recommendations filtered by status (pending, approved, rejected, executed, all). |
+| 17 | `batch_remove_seats` | Write | Batch remove Copilot seats. Auto-detects org-level vs. team-level. Records action in audit log. Requires admin confirmation. |
+| 18 | `record_recommendation` | Write | Record an AI-generated recommendation for admin review. Supports types: remove_seats, send_reminder, upgrade_plan, downgrade_plan. Stored in Action Panel. |
+| 19 | `get_recommendations` | Read | Get recorded recommendations filtered by status (pending, approved, rejected, executed, all). |
 
 ### Cost Center Tools (`backend/app/tools/cost_center_tools.py`)
 
 | # | Tool | Type | Description |
 |---|------|------|-------------|
-| 18 | `get_synced_enterprise_data` | Read (Cached) | Get enterprise list and cost center data captured by the last sync. |
-| 19 | `list_cost_centers` | Read (Live) | List an enterprise's cost centers with members and resources. |
-| 20 | `create_cost_center` | Write | Create a new enterprise cost center. `ai_credit_pool_enabled` (AI credit included usage cap) defaults to **true**, capping the cost center at the credits its members' licenses already include. |
-| 21 | `get_cost_center` | Read (Live) | Get a single cost center by ID, including its members. |
-| 22 | `update_cost_center` | Write | Rename a cost center and/or toggle its AI credit included usage cap (`ai_credit_pool_enabled`). |
-| 23 | `delete_cost_center` | Write | Delete a cost center. Destructive — requires admin confirmation. |
-| 24 | `add_cost_center_resources` | Write | Add users, orgs or repos to a cost center. |
-| 25 | `remove_cost_center_resources` | Write | Remove resources from a cost center. |
+| 20 | `get_synced_enterprise_data` | Read (Cached) | Get enterprise list and cost center data captured by the last sync. |
+| 21 | `list_cost_centers` | Read (Live) | List an enterprise's cost centers with members and resources. |
+| 22 | `create_cost_center` | Write | Create a new enterprise cost center. `ai_credit_pool_enabled` (AI credit included usage cap) defaults to **true**, capping the cost center at the credits its members' licenses already include. |
+| 23 | `get_cost_center` | Read (Live) | Get a single cost center by ID, including its members. |
+| 24 | `update_cost_center` | Write | Rename a cost center and/or toggle its AI credit included usage cap (`ai_credit_pool_enabled`). |
+| 25 | `delete_cost_center` | Write | Delete a cost center. Destructive — requires admin confirmation. |
+| 26 | `add_cost_center_resources` | Write | Add users, orgs or repos to a cost center. |
+| 27 | `remove_cost_center_resources` | Write | Remove resources from a cost center. |
 
 ### Budget Tools — UBB (`backend/app/tools/budget_tools.py`)
 
 | # | Tool | Type | Description |
 |---|------|------|-------------|
-| 26 | `get_all_budgets` | Read (Live) | List budgets for an enterprise/org. Filterable by scope: `multi_user_customer` (universal), `user`, `enterprise`, `cost_center`, `organization`, `repository`. Includes `consumed_amount` for user-scope budgets. |
-| 27 | `get_budget_detail` | Read (Live) | Get one budget by ID. |
-| 28 | `create_user_budget` | Write | Create a universal (all users) or individual user AI-credit budget. |
-| 29 | `create_cost_center_budget` | Write | Create a cost center AI-credit budget: `cost_center` scope for one shared budget, or `multi_user_cost_center` for the same personal budget for every member. Accepts the cost center by name or ID and resolves it against synced data. |
-| 30 | `update_budget` | Write | Change a budget's amount or hard-limit flag. Scope cannot be changed. |
-| 31 | `delete_budget` | Write | Delete a budget. Destructive — requires admin confirmation. |
-| 32 | `batch_create_user_budgets` | Write | Create individual budgets for many users in one call. |
+| 28 | `get_all_budgets` | Read (Live) | List budgets for an enterprise/org. Filterable by scope: `multi_user_customer` (universal), `user`, `enterprise`, `cost_center`, `organization`, `repository`. Includes `consumed_amount` for user-scope budgets. |
+| 29 | `get_budget_detail` | Read (Live) | Get one budget by ID. |
+| 30 | `create_user_budget` | Write | Create a universal (all users) or individual user AI-credit budget. |
+| 31 | `create_cost_center_budget` | Write | Create a cost center AI-credit budget: `cost_center` scope for one shared budget, or `multi_user_cost_center` for the same personal budget for every member. Accepts the cost center by name or ID and resolves it against synced data. |
+| 32 | `update_budget` | Write | Change a budget's amount or hard-limit flag. Scope cannot be changed. |
+| 33 | `delete_budget` | Write | Delete a budget. Destructive — requires admin confirmation. |
+| 34 | `batch_create_user_budgets` | Write | Create individual budgets for many users in one call. |
 
 > Budget writes require the PAT to carry the `manage_billing:copilot` scope.
 
@@ -131,17 +139,17 @@ live data directly from GitHub API for a specific day or the latest 28-day perio
 
 | # | Tool | Type | Description |
 |---|------|------|-------------|
-| 33 | `list_enterprise_teams` | Read (Cached/Live) | List enterprise teams with member counts and assigned organizations. |
-| 34 | `get_enterprise_team` | Read (Cached) | Get one team's full detail, including its member roster. |
-| 35 | `get_user_enterprise_teams` | Read (Cached) | Look up which enterprise teams a user belongs to — the join key for attributing seats/usage/AI spend to a team. |
-| 36 | `get_enterprise_team_copilot_usage` | Read (Cached) | Per-team Copilot adoption and cost: seats, members without a seat, active members, interactions, estimated seat cost, plus seat holders no team covers. |
-| 37 | `create_enterprise_team` | Write | Create a new enterprise team. Supports description, IdP group binding and organization assignment mode. |
-| 38 | `update_enterprise_team` | Write | Rename a team or change its description, org assignment mode or notification setting. |
-| 39 | `delete_enterprise_team` | Write | Delete an enterprise team and its IdP mappings. Destructive — requires admin confirmation. |
-| 40 | `add_enterprise_team_organizations` | Write | Assign a team to one or more organizations, granting its members org membership. |
-| 41 | `remove_enterprise_team_organizations` | Write | Unassign a team from organizations. Destructive — requires admin confirmation. |
-| 42 | `add_enterprise_team_members` | Write | Bulk add users to an enterprise team. |
-| 43 | `remove_enterprise_team_members` | Write | Bulk remove users from an enterprise team. Destructive — requires admin confirmation. |
+| 35 | `list_enterprise_teams` | Read (Cached/Live) | List enterprise teams with member counts and assigned organizations. |
+| 36 | `get_enterprise_team` | Read (Cached) | Get one team's full detail, including its member roster. |
+| 37 | `get_user_enterprise_teams` | Read (Cached) | Look up which enterprise teams a user belongs to — the join key for attributing seats/usage/AI spend to a team. |
+| 38 | `get_enterprise_team_copilot_usage` | Read (Cached) | Per-team Copilot adoption and cost: seats, members without a seat, active members, interactions, estimated seat cost, plus seat holders no team covers. |
+| 39 | `create_enterprise_team` | Write | Create a new enterprise team. Supports description, IdP group binding and organization assignment mode. |
+| 40 | `update_enterprise_team` | Write | Rename a team or change its description, org assignment mode or notification setting. |
+| 41 | `delete_enterprise_team` | Write | Delete an enterprise team and its IdP mappings. Destructive — requires admin confirmation. |
+| 42 | `add_enterprise_team_organizations` | Write | Assign a team to one or more organizations, granting its members org membership. |
+| 43 | `remove_enterprise_team_organizations` | Write | Unassign a team from organizations. Destructive — requires admin confirmation. |
+| 44 | `add_enterprise_team_members` | Write | Bulk add users to an enterprise team. |
+| 45 | `remove_enterprise_team_members` | Write | Bulk remove users from an enterprise team. Destructive — requires admin confirmation. |
 
 > Enterprise team endpoints only accept **classic** PATs: `read:enterprise` for reads, `admin:enterprise` for writes. Fine-grained and GitHub App tokens are rejected.
 >
@@ -151,7 +159,7 @@ live data directly from GitHub API for a specific day or the latest 28-day perio
 
 | # | Tool | Type | Description |
 |---|------|------|-------------|
-| 44 | `sync_data` | Sync | Refresh the cached data exactly like the **Sync Data** button and wait for it to finish. `dataset` is `all` (optionally one `org`), `cost_centers`, `budgets` or `enterprise_teams`. Runs through the shared SyncManager, so it never overlaps another sync and its progress shows in the Console. Does not fetch billing CSVs. |
+| 46 | `sync_data` | Sync | Refresh the cached data exactly like the **Sync Data** button and wait for it to finish. `dataset` is `all` (optionally one `org`), `cost_centers`, `budgets` or `enterprise_teams`. Runs through the shared SyncManager, so it never overlaps another sync and its progress shows in the Console. Does not fetch billing CSVs. |
 
 ---
 

@@ -1,6 +1,6 @@
 # OctoFinance Usage Guide
 
-> Applies to **v2.1.0**.
+> Applies to **v2.2.0**.
 
 For the complete role-based walkthrough with shared English light-theme screenshots, see the [English guide](USER_GUIDE_EN.md) or [中文指南](USER_GUIDE_CN.md).
 
@@ -236,7 +236,7 @@ Tool calls appear inline as tags — spinning while running, green check when co
 
 ## Dashboard View
 
-Eight tabs, each with its own filters. Sections are collapsible.
+Nine tabs, each with its own filters. Sections are collapsible.
 
 > **Enterprise Team filter** — Usage Metrics, AI Usage and Usage Report each have an **Enterprise Team** dropdown next to the Organizations filter, listing every synced team plus a **(No enterprise team)** option for users that belong to none. Since GitHub does not tag any Copilot data with a team, the filter matches on the user login using the synced team rosters; on Usage Metrics the charts are then recomputed from user-level records so they stay accurate. Run a sync (or `Sync` on the Enterprise Teams tab) first to populate the list.
 
@@ -248,18 +248,29 @@ Eight tabs, each with its own filters. Sections are collapsible.
 | **Code Productivity** | LOC suggested/accepted trend, acceptance rate |
 | **Feature Usage** | Per-feature interactions, code generation, acceptance |
 | **Language Distribution** | Horizontal bar chart + code completions by language |
-| **Model & AI Credits** | Model usage pie + per-model cost/quantity table |
+| **Model & AI Credits** | Model usage pie + per-model table: interactions (client telemetry, also counts BYOK prompts), hosted requests (through GitHub) and AI credits; `Auto:` / `Fusion (…):` billing rows are joined to their model |
 | **IDE Distribution** | IDE interaction bar chart + detail table |
 | **Seat Management** | Seat table with status, team, activity, plan badges |
 | **Top Active Users** | Ranked table of the most active users |
 
-### 2. AI Usage · 3. Usage Report
+### 2. Model Routing & BYOK
+
+Built from the synced usage metrics reports (fields present from late 2026; run **Sync Data**). Same filters as Usage Metrics, shared between the two tabs. With several organizations selected, both sections count each user-day once, so a user in several organizations is not counted several times.
+
+| Section | Visualizations |
+|---------|---------------|
+| **Model Routing (Auto / Copilot Fusion)** | KPIs (hosted requests, Fusion share, Auto share, enterprise custom model requests); daily requests stacked by routing mode (Manual, Product selected, Auto, Fusion Standard/High/Max/Fast); per-mode requests, tokens and AI credits; Fusion share per client; the models behind Auto and Fusion |
+| **Bring Your Own Key (BYOK)** | KPIs (BYOK requests, BYOK users, share of CLI + app requests); daily requests and users; requests by BYOK kind and surface; per-user BYOK share |
+
+AI credits per routing mode come from the billing API (`Fusion (High): <model>`, `Auto: <model>`, plain names for manually selected models) and cover the billing month, not the exact date range. BYOK comes from client telemetry in Copilot CLI and the Copilot app only (not IDEs): it is a lower bound, has no model names, and is not billed by GitHub.
+
+### 3. AI Usage · 4. Usage Report
 
 Built from fetched or uploaded CSVs. Daily trend, model / product / SKU / org / cost-center breakdowns, and a per-user table with quota bars. Filter by org, cost center, product, SKU and date range.
 
 AI Usage also includes an **Input, Output & Cache** section with four summary values and daily trend lines. Its model and user tables include the same four fields as sortable columns. See [Input, output and cache metrics](#input-output-and-cache-metrics) for field names, role visibility and missing-value handling.
 
-### 4. Cost Centers
+### 5. Cost Centers
 
 Cost centers with members and resources, plus a user → cost center mapping.
 
@@ -267,11 +278,11 @@ Cost centers with members and resources, plus a user → cost center mapping.
 - **Download Report** — standalone HTML report for a cost center
 - **Share** — publish a tokenized link (`/share/cc/{token}`) that needs no OctoFinance account. Choose **Public** or **Password protected**; update or disable it at any time
 
-### 5. Unassigned Users
+### 6. Unassigned Users
 
 Copilot seat holders who belong to no active cost center. Select users, pick a target cost center, and assign them in bulk after a confirmation step.
 
-### 6. Enterprise Teams
+### 7. Enterprise Teams
 
 Enterprise-level teams and how they actually use Copilot. The **Sync** button refreshes just this dataset.
 
@@ -283,11 +294,11 @@ Enterprise-level teams and how they actually use Copilot. The **Sync** button re
 >
 > Enterprise team endpoints require a **classic** PAT (`read:enterprise`; `admin:enterprise` for writes) — fine-grained and GitHub App tokens are rejected by GitHub.
 
-### 7. Budgets
+### 8. Budgets
 
 All enterprise budgets by scope (enterprise / universal / individual user / cost center / org / repo), showing amount, **used**, **remaining**, usage %, hard-vs-soft limit and alerting. In Current Month mode the numbers come live from GitHub — a **Live from GitHub** badge and a **Refresh live** button confirm it.
 
-### 8. Requests
+### 9. Requests
 
 Two sub-tabs:
 
