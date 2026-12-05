@@ -408,6 +408,7 @@ func dataCCAssignUsers(c *Ctx) any {
 	AppendAuditLog(jx.M{
 		"timestamp":        jx.NowISO(),
 		"action":           "assign_cost_center_users",
+		"actor":            AuditActor(c),
 		"enterprise":       slug,
 		"cost_center_id":   ccID,
 		"cost_center_name": jx.GetOr(target, "name", ""),
@@ -527,6 +528,7 @@ func dataCCAICreditPool(c *Ctx) any {
 	AppendAuditLog(jx.M{
 		"timestamp":              jx.NowISO(),
 		"action":                 "set_cost_center_ai_credit_pool",
+		"actor":                  AuditActor(c),
 		"enterprise":             slug,
 		"cost_center_id":         ccID,
 		"cost_center_name":       jx.GetOr(target, "name", ""),

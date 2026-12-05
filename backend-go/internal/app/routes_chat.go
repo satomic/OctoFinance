@@ -50,6 +50,13 @@ func updateChatAuth(c *Ctx) any {
 	if _, _, err := ChatAuthSave(body.Token, body.Host, body.ClearToken); err != nil {
 		return JSONStatus(400, jx.M{"error": err.Error()})
 	}
+	var host any
+	if body.Host != nil {
+		host = *body.Host
+	}
+	AuditRecord("update_chat_auth", AuditActor(c), jx.M{
+		"host": host, "chat_token_changed": body.Token != nil && *body.Token != "", "chat_token_cleared": body.ClearToken,
+	})
 	status := Engine.ApplyAuthSettings(c.R.Context())
 	return jx.M{"config": chatAuthConfig(), "status": status}
 }
@@ -104,6 +111,12 @@ func chatStream(c *Ctx) any {
 		return r
 	}
 	sid := req.SessionID
+	actor := AuditActor(c)
+	type startedTool struct {
+		name string
+		args any
+	}
+	toolCalls := map[string]startedTool{}
 	send, comment := c.SSE()
 	fullContent := ""
 	defer func() {
@@ -161,11 +174,19 @@ func chatStream(c *Ctx) any {
 					fullContent = s
 				}
 			case "tool_start":
+				toolCalls[jx.Str(ce["tool_call_id"])] = startedTool{jx.Str(ce["content"]), ce["detail"]}
 				Sessions.AppendToolCall(sid, jx.M{
 					"event": "tool_start", "tool_name": ce["content"], "tool_call_id": ce["tool_call_id"],
 					"arguments": ce["detail"], "timestamp": nowMillis(),
 				})
 			case "tool_complete":
+				started := toolCalls[jx.Str(ce["tool_call_id"])]
+				delete(toolCalls, jx.Str(ce["tool_call_id"]))
+				name := jx.Str(ce["content"])
+				if name == "" {
+					name = started.name
+				}
+				AuditAITool(actor, sid, name, started.args, ce["detail"])
 				Sessions.AppendToolCall(sid, jx.M{
 					"event": "tool_complete", "tool_name": ce["content"], "tool_call_id": ce["tool_call_id"],
 					"result": ce["detail"], "timestamp": nowMillis(),

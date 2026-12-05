@@ -110,6 +110,10 @@ func addPAT(c *Ctx) any {
 		Pats.Remove(patID)
 		return HTTPError(400, err.Error())
 	}
+	AuditRecord("add_pat", AuditActor(c), jx.M{
+		"pat_id": patID, "label": label, "host": host, "token_owner": jx.GetStr(user, "login"),
+		"enterprise_slugs": slugs, "include_organizations": includeOrgs,
+	})
 	Engine.ScheduleCLIHostRefresh()
 
 	updated := Pats.FindByID(patID)
@@ -183,6 +187,9 @@ func updatePAT(c *Ctx) any {
 			return HTTPError(404, "PAT not found")
 		}
 	}
+	AuditRecord("update_pat", AuditActor(c), jx.Merge(jx.M{
+		"pat_id": patID, "label": jx.Str(existing["label"]), "token_replaced": tokenChanged,
+	}, fields))
 	if includeChanged || tokenChanged {
 		APIs.Rebuild(c.R.Context())
 		Syncs.RunInBackground(func(ctx context.Context, logFn LogFn) {
@@ -194,9 +201,14 @@ func updatePAT(c *Ctx) any {
 
 func deletePAT(c *Ctx) any {
 	patID := c.Path("pat_id")
-	if Pats.FindByID(patID) == nil {
+	existing := Pats.FindByID(patID)
+	if existing == nil {
 		return HTTPError(404, "PAT not found")
 	}
+	AuditRecord("delete_pat", AuditActor(c), jx.M{
+		"pat_id": patID, "label": jx.Str(existing["label"]), "host": jx.Str(existing["host"]),
+		"token_owner": jx.Str(existing["user_login"]),
+	})
 	APIs.RemoveAPI(patID)
 	Pats.Remove(patID)
 	Engine.ScheduleCLIHostRefresh()
@@ -248,6 +260,7 @@ func updateSettings(c *Ctx) any {
 		updates[key] = int64(f)
 	}
 	settings := Pats.UpdateSettings(updates)
+	AuditRecord("update_sync_settings", AuditActor(c), updates)
 	if v, ok := body["sync_cron"]; ok && v != nil {
 		Syncs.StopCronScheduler()
 		if expr := strings.TrimSpace(jx.Str(v)); expr != "" {

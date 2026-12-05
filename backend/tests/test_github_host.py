@@ -364,6 +364,7 @@ class ChatAuthApiTests(unittest.TestCase):
 
         directory = self.enterContext(TemporaryDirectory())
         self.enterContext(patch.object(chat_auth_store_module, "CHAT_AUTH_FILE", Path(directory) / "c.json"))
+        self.enterContext(patch("backend.app.services.audit_log._audit_file", lambda: Path(directory) / "audit_log.json"))
         self.engine = self.enterContext(patch.object(chat, "copilot_engine"))
         self.engine.get_auth_status = AsyncMock(return_value={"authenticated": True, "login": "mona"})
         self.engine.apply_auth_settings = AsyncMock(return_value={"authenticated": True, "login": "mona"})

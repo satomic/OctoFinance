@@ -2,10 +2,10 @@
 PAT management router - CRUD for GitHub Personal Access Tokens.
 """
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from ..services import credential_health
+from ..services import audit_log, credential_health
 from ..services.api_manager import api_manager
 from ..services.copilot_engine import copilot_engine
 from ..services.data_collector import data_collector
@@ -73,7 +73,7 @@ async def list_pats():
 
 
 @router.post("/pats")
-async def add_pat(request: AddPATRequest):
+async def add_pat(request: AddPATRequest, http: Request):
     """Add a new PAT, validate it, discover orgs. Data sync runs in background."""
     token = request.token.strip()
     label = request.label.strip()
@@ -105,6 +105,10 @@ async def add_pat(request: AddPATRequest):
         # Invalid token - remove the PAT we just added
         pat_manager.remove(pat["id"])
         raise HTTPException(status_code=400, detail=str(e))
+
+    audit_log.record("add_pat", audit_log.actor_of(http), pat_id=pat["id"], label=label, host=host,
+                     token_owner=user.get("login", ""), enterprise_slugs=enterprise_slugs,
+                     include_organizations=request.include_organizations)
 
     # A GHE.com PAT can be the host the Copilot chat token belongs to
     copilot_engine.schedule_cli_host_refresh()
@@ -141,7 +145,7 @@ async def add_pat(request: AddPATRequest):
 
 
 @router.put("/pats/{pat_id}")
-async def update_pat(pat_id: str, request: UpdatePATRequest):
+async def update_pat(pat_id: str, request: UpdatePATRequest, http: Request):
     """Update a PAT's label, organization-scanning preference and/or token.
 
     Changing `include_organizations` or the token re-runs discovery for all
@@ -183,6 +187,8 @@ async def update_pat(pat_id: str, request: UpdatePATRequest):
     result = pat_manager.update(pat_id, **kwargs) if kwargs else existing
     if not result:
         raise HTTPException(status_code=404, detail="PAT not found")
+    audit_log.record("update_pat", audit_log.actor_of(http), pat_id=pat_id, label=existing.get("label", ""),
+                     token_replaced=token_changed, **kwargs)
 
     if include_orgs_changed or token_changed:
         await api_manager.rebuild()
@@ -199,10 +205,13 @@ async def update_pat(pat_id: str, request: UpdatePATRequest):
 
 
 @router.delete("/pats/{pat_id}")
-async def delete_pat(pat_id: str):
+async def delete_pat(pat_id: str, http: Request):
     """Remove a PAT and clean up its API instance."""
-    if not pat_manager.find_by_id(pat_id):
+    existing = pat_manager.find_by_id(pat_id)
+    if not existing:
         raise HTTPException(status_code=404, detail="PAT not found")
+    audit_log.record("delete_pat", audit_log.actor_of(http), pat_id=pat_id, label=existing.get("label", ""),
+                     host=existing.get("host", ""), token_owner=existing.get("user_login", ""))
 
     # Remove API instance
     await api_manager.remove_api(pat_id)
@@ -225,7 +234,7 @@ async def get_settings():
 
 
 @router.put("/settings")
-async def update_settings(request: UpdateSettingsRequest):
+async def update_settings(request: UpdateSettingsRequest, http: Request):
     """Update app settings. Re-schedules cron sync if sync_cron changed."""
     kwargs = {}
     if request.auto_sync_on_startup is not None:
@@ -238,6 +247,7 @@ async def update_settings(request: UpdateSettingsRequest):
         kwargs["csv_fetch_timeout_minutes"] = request.csv_fetch_timeout_minutes
 
     settings = pat_manager.update_settings(**kwargs)
+    audit_log.record("update_sync_settings", audit_log.actor_of(http), **kwargs)
 
     # Re-schedule cron if sync_cron was updated
     if request.sync_cron is not None:

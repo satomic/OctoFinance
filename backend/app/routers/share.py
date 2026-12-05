@@ -25,6 +25,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 from ..config import DATA_DIR
+from ..services import audit_log
 from ..services.api_manager import api_manager
 from ..services.data_collector import data_collector
 from ..services.report_generator import generate_single_report_html
@@ -110,7 +111,7 @@ async def list_cost_center_shares(enterprise: str = Query(default="")):
 
 
 @admin_router.post("/data/cost-center-share")
-async def upsert_cost_center_share(params: ShareConfigParams):
+async def upsert_cost_center_share(params: ShareConfigParams, http: Request):
     """Create or update the share config for one cost center."""
     if not params.enterprise or not params.cc_id:
         return {"error": "enterprise and cc_id are required"}
@@ -148,11 +149,15 @@ async def upsert_cost_center_share(params: ShareConfigParams):
 
     shares[key] = share
     _save_shares(shares)
+    audit_log.record("set_cost_center_share", audit_log.actor_of(http), enterprise=params.enterprise,
+                     cost_center_id=params.cc_id, cost_center_name=share["cc_name"], mode=params.mode,
+                     created=existing is None, password_changed=bool(params.password))
     return {"share": _public_info(share)}
 
 
 @admin_router.delete("/data/cost-center-share")
 async def delete_cost_center_share(
+    http: Request,
     enterprise: str = Query(default=""),
     cc_id: str = Query(default=""),
 ):
@@ -167,6 +172,8 @@ async def delete_cost_center_share(
         {s for s in _verified_sessions if s.startswith(f"{token}:")}
     )
     _save_shares(shares)
+    audit_log.record("delete_cost_center_share", audit_log.actor_of(http), enterprise=enterprise,
+                     cost_center_id=cc_id, cost_center_name=share.get("cc_name", ""))
     return {"ok": True}
 
 

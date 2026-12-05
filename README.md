@@ -275,6 +275,12 @@ Both require the PAT to carry the **`manage_billing:copilot`** scope; without it
 > Requests
 ![Requests review tab with request KPIs, approval controls and the request table](images/requests_review_en.png)
 
+> Org Owners
+![Org Owners tab with the global budget limit switch and, per organization, its owners, members, organization budget and the switch that lets owners set member budgets](images/org_owners_admin_en.png)
+
+> Audit Log
+![Audit Log tab with one readable sentence per change, grouped by day, with category tags, a Failed badge and one row expanded to its details](images/audit_log_en.png)
+
 ### Cost Center Owner
 
 Owners can review their center's usage and credit pool, view the administrator-controlled AI Credit Cap, and manage eligible member budgets when the cap is verified as enabled. This screenshot uses illustrative data.
@@ -285,7 +291,9 @@ See the [owner usage and budget guide](docs/USAGE.md#cost-center-owner-portal) f
 
 ### Organization Owner
 
-GitHub organization owners are read on every Sync Data. Once an administrator enables an organization in **Dashboard > Org Owners** (only possible when the org has an AI credits budget), its owners get the same role selector with org usage and member budget management. A global switch keeps member budgets at or below the organization budget. See the [organization owner guide](docs/USAGE.md#organization-owner-portal).
+GitHub organization owners are read on every Sync Data. Once an administrator enables an organization in **Dashboard > Org Owners** (only possible when the org has an AI credits budget), its owners get the same role selector with org usage and member budget management. A global switch keeps member budgets at or below the organization budget. See the [organization owner guide](docs/USAGE.md#organization-owner-portal). Screenshots use illustrative logins.
+
+![Organization owner view with the organization budget, the usage scope switch set to all usage by members, and billed usage](images/org_owner_usage_en.png)
 
 ---
 
@@ -347,10 +355,12 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full architecture diagr
 - **Update Notifications**: Every sync (manual, startup or cron) also checks `https://github.com/satomic/OctoFinance/releases/latest` and, if a newer release exists, turns the **Source Code** button into a highlighted **New version vX.Y.Z** link to that release. The check runs detached with a hard **30-second timeout**, so it never blocks or fails a sync; offline / air-gapped deployments simply keep the plain Source Code button. Allowlist **`github.com`** if you want this feature
 - **AI Credit Tracking**: Org-level API data, plus per-user detail from the billing report CSVs, pulled automatically through GitHub's [billing reports API](https://github.com/orgs/community/discussions/186162) (on demand or on a schedule), with manual CSV upload still available as a fallback
 - **GitHub SSO Login**: Sign in with GitHub (OAuth App) alongside the local admin username/password. Admins get the full platform; every other GitHub user gets a self-service portal scoped to their **own** Copilot seat, activity, AI credit consumption and spend. Configure it in Settings → GitHub SSO (persisted in `data/oauth.json`)
+- **Organization Owners**: Owners of each GitHub organization are read on every Sync Data. An administrator can let them manage their members' individual AI credits budgets, per organization (off by default, and only for organizations that have an AI credits budget). Org owners get an organization view with the org budget, usage (billed to the org, or all usage by its members) and a member budget editor; a global switch keeps member budgets at or below the org budget
+- **Audit Log**: Dashboard → Audit Log records who changed what: sign-ins, PAT/SSO/sync/AI chat settings, syncs and CSV imports, sharing, cost center and org owner changes, budgets and requests, recommendation decisions, and every write made by AI Chat tools. Each change is one readable sentence with a category and a failure badge, filterable by category, user, date and text. Administrators only; secrets are never stored
 - **Budget Requests (provisioned for real)**: Non-admin users submit budget requests; admins review them in Dashboard → Requests and approve with an editable amount. Approving **creates or updates a real GitHub `user`-scope AI-credit budget** via the Billing Budgets API, not a number that only lives in OctoFinance. Every decision is recorded with its GitHub sync result (created / updated / failed) and is visible in the **Approval History** tab, with a one-click retry for failed syncs. Persisted in `data/budget_requests.json`
 - **Current-month switch**: A top-bar toggle flips every dashboard between full history and the running billing cycle. In current-month mode budgets are read **live from the GitHub API**, so admins and users see the real consumed / remaining amount that decides how much allowance is left this month
 - **Personal budget view**: Regular users see their own effective budget (individual, or the universal fallback) with live `consumed_amount`, plus every cost center they belong to and that cost center's budget
-- **Security**: Cookie auth, PBKDF2 hashing, role-based API gating (non-admins can only reach `/api/me/*` and `/api/budget-requests`), audit logging
+- **Security**: Cookie auth, PBKDF2 hashing, role-based API gating (non-admins can only reach `/api/me/*` and `/api/budget-requests`), an admin-only audit log of every change
 - **i18n**: 8 languages via a dropdown selector: English, 简体中文, 繁體中文, 日本語, 한국어, हिन्दी, Tiếng Việt, ไทย. The initial language is auto-detected from the browser; each locale lives in its own file under `frontend/src/locales/`
 - **Theming**: Dark and Light modes
 

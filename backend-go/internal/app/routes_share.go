@@ -270,6 +270,10 @@ func shareUpsert(c *Ctx) any {
 		entries = append(entries, shareEntry{key, share})
 	}
 	shareSave(entries)
+	AuditRecord("set_cost_center_share", AuditActor(c), jx.M{
+		"enterprise": enterprise, "cost_center_id": ccID, "cost_center_name": share["cc_name"],
+		"mode": mode, "created": idx < 0, "password_changed": password != "",
+	})
 	return jx.M{"share": sharePublicInfo(share)}
 }
 
@@ -294,6 +298,10 @@ func shareDelete(c *Ctx) any {
 	token := jx.Str(jx.GetOr(share, "token", ""))
 	shareDropSessions(token)
 	shareSave(entries)
+	AuditRecord("delete_cost_center_share", AuditActor(c), jx.M{
+		"enterprise": c.Query("enterprise", ""), "cost_center_id": c.Query("cc_id", ""),
+		"cost_center_name": jx.GetOr(share, "cc_name", ""),
+	})
 	return jx.M{"ok": true}
 }
 

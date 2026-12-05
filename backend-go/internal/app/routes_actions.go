@@ -20,22 +20,32 @@ func registerActionRoutes(r *Router) {
 		if resp != nil {
 			return resp
 		}
-		return OpsExecuteRecommendation(c.R.Context(), id)
+		return actionsAudit(c, "execute_recommendation", id, OpsExecuteRecommendation(c.R.Context(), id))
 	})
 	r.Handle("POST /api/actions/approve", func(c *Ctx) any {
 		id, resp := actionsBindID(c)
 		if resp != nil {
 			return resp
 		}
-		return OpsApproveRecommendation(id)
+		return actionsAudit(c, "approve_recommendation", id, OpsApproveRecommendation(id))
 	})
 	r.Handle("POST /api/actions/reject", func(c *Ctx) any {
 		id, resp := actionsBindID(c)
 		if resp != nil {
 			return resp
 		}
-		return OpsRejectRecommendation(id)
+		return actionsAudit(c, "reject_recommendation", id, OpsRejectRecommendation(id))
 	})
+}
+
+func actionsAudit(c *Ctx, action, id string, result jx.M) jx.M {
+	failed := jx.Truthy(result["error"])
+	var errValue any
+	if failed {
+		errValue = result["error"]
+	}
+	AuditRecord(action, AuditActor(c), jx.M{"recommendation_id": id, "success": !failed, "error": errValue})
+	return result
 }
 
 // actionsBindID decodes ExecuteRequest{recommendation_id: str}.

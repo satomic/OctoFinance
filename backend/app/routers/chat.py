@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
 
+from ..services import audit_log
 from ..services.chat_auth_store import chat_auth_store, mask_token
 from ..services.copilot_engine import copilot_engine
 from ..services.session_manager import session_manager, SESSIONS_DIR
@@ -45,12 +46,14 @@ async def get_chat_auth(refresh: bool = False):
 
 
 @router.put("/chat/auth")
-async def update_chat_auth(update: ChatAuthUpdate):
+async def update_chat_auth(update: ChatAuthUpdate, http: Request):
     """Save the AI chat token/host and reconnect the chat engine with them."""
     try:
         chat_auth_store.save(token=update.token, host=update.host, clear_token=update.clear_token)
     except ValueError as exc:
         return JSONResponse(status_code=400, content={"error": str(exc)})
+    audit_log.record("update_chat_auth", audit_log.actor_of(http), host=update.host,
+                     chat_token_changed=bool(update.token), chat_token_cleared=update.clear_token)
     status = await copilot_engine.apply_auth_settings()
     return {"config": _chat_auth_config(), "status": status}
 
@@ -66,10 +69,12 @@ async def list_chat_models():
 
 
 @router.post("/chat")
-async def chat(request: ChatRequest):
+async def chat(request: ChatRequest, http: Request):
     """Send a message to the AI FinOps engine and receive streaming response via SSE."""
 
     sid = request.session_id
+    actor = audit_log.actor_of(http)
+    tool_calls: dict[str, tuple[str, object]] = {}
 
     # Auto-create session if it doesn't exist. The title is left blank so
     # append_message() names it from this first user message — the same path
@@ -103,6 +108,7 @@ async def chat(request: ChatRequest):
 
                 # Persist tool call data
                 if event["type"] == "tool_start":
+                    tool_calls[str(event.get("tool_call_id"))] = (event.get("content"), event.get("detail"))
                     session_manager.append_tool_call(sid, {
                         "event": "tool_start",
                         "tool_name": event.get("content"),
@@ -111,6 +117,9 @@ async def chat(request: ChatRequest):
                         "timestamp": int(time.time() * 1000),
                     })
                 elif event["type"] == "tool_complete":
+                    started_name, arguments = tool_calls.pop(str(event.get("tool_call_id")), (None, None))
+                    audit_log.record_ai_tool(actor, sid, event.get("content") or started_name or "",
+                                             arguments, event.get("detail"))
                     session_manager.append_tool_call(sid, {
                         "event": "tool_complete",
                         "tool_name": event.get("content"),

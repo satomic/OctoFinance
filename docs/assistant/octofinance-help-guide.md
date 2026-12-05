@@ -44,6 +44,7 @@ Clicking a link moves the app to that place and briefly highlights the target. L
 | `#/dashboard/budgets` | Dashboard › **Budgets** tab |
 | `#/dashboard/requests` | Dashboard › **Requests** tab (review budget / cost center requests) |
 | `#/dashboard/orgowners` | Dashboard › **Org Owners** tab (organization owners, budget access per org, budget limit) |
+| `#/dashboard/auditlog` | Dashboard › **Audit Log** tab (who changed what; administrators only) |
 | `#/settings` | Opens the **Settings** panel |
 | `#/settings/pats` | Settings › **GitHub Personal Access Tokens** list |
 | `#/settings/add-pat` | Settings › the **Add PAT** form |
@@ -192,6 +193,7 @@ Most tabs have filters (organization, cost center, enterprise team, user, date r
 - [Unassigned Users](#/dashboard/unassigned): Copilot seat holders that are in no active cost center; select users and a target center to bulk-assign them.
 - [Enterprise Teams](#/dashboard/entteams): teams, members, assigned orgs, matched seats, active users, usage and estimated cost, plus seat holders outside every team. Has its own Sync for rosters.
 - [Budgets](#/dashboard/budgets): enterprise budgets by scope with amount, consumed, remaining, percent and hard/soft limit.
+- [Audit Log](#/dashboard/auditlog): who changed what and when, as one readable sentence per change (e.g. "Turned off AI Credit Cap for cost center X"), grouped by day with a category tag and a red **Failed** badge on failures; filter by category, user, date and free text; click a row for its labeled details and the raw data. Covers sign-ins (including failed ones), SSO/PAT/sync/AI chat settings, manual syncs and CSV imports, report sharing, cost center owners and AI Credit Cap, unassigned-user assignment, org owner access and budget limit, member budgets set by owners, budget requests, approved/rejected recommendations, and every write made by AI Chat tools (tool, arguments, success, signed-in user). Secrets are never stored. Administrators only; regular users and owners cannot see it.
 - [Org Owners](#/dashboard/orgowners): every organization with its owners (read from GitHub on each Sync Data), members, enterprise and organization AI credits budget. Per org: **Owners may set member budgets** (off by default). The global **Individual budgets cannot exceed the organization budget** switch (on by default) applies to all org owners. **Sync org owners** refreshes budgets and owners.
 - [Requests](#/dashboard/requests): **Review** and **History** of budget and cost center requests from users.
 

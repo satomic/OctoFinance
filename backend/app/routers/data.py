@@ -10,8 +10,8 @@ import shutil
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Query, UploadFile, File
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, Query, Request, UploadFile, File
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from ..config import COPILOT_PRICING
@@ -35,6 +35,7 @@ from ..services.csv_store import (
     load_all_csv_records,
     scan_csv_type,
 )
+from ..services import audit_log
 from ..services.data_collector import data_collector, enterprise_pseudo_org
 from ..services.report_generator import generate_report_zip
 from ..services.sync_manager import sync_manager
@@ -1218,7 +1219,7 @@ def _build_usage_report_section(selected_orgs: list[str], selected_ccs: list[str
 # ---------------------------------------------------------------------------
 
 @router.post("/data/upload-csv")
-async def upload_csv(file: UploadFile = File(...)):
+async def upload_csv(http: Request, file: UploadFile = File(...)):
     """Upload a CSV file – either an AI usage CSV or a usage report CSV.
 
     The type is auto-detected from the column headers. The file is validated,
@@ -1228,7 +1229,11 @@ async def upload_csv(file: UploadFile = File(...)):
         return {"error": "Only CSV files are accepted."}
 
     content = await file.read()
-    return ingest_csv_text(content.decode("utf-8-sig"))
+    result = ingest_csv_text(content.decode("utf-8-sig"))
+    audit_log.record("upload_csv", audit_log.actor_of(http), filename=file.filename,
+                     csv_type=result.get("csv_type"), date_range=result.get("date_range"),
+                     new_rows=result.get("new_rows"), error=result.get("error"))
+    return result
 
 
 class FetchCsvRequest(BaseModel):
@@ -1241,7 +1246,7 @@ class FetchCsvRequest(BaseModel):
 
 
 @router.post("/data/fetch-csv")
-async def fetch_csv(req: FetchCsvRequest):
+async def fetch_csv(req: FetchCsvRequest, http: Request):
     """Pull the detail usage report CSVs from GitHub instead of uploading them by hand.
 
     Runs in the background (a report takes minutes to generate); progress is
@@ -1276,6 +1281,8 @@ async def fetch_csv(req: FetchCsvRequest):
     # previous run and mistake it for this one.
     job = begin_job(enterprises, start_date, end_date, csv_types)
     sync_manager.run_in_background(_run)
+    audit_log.record("fetch_csv", audit_log.actor_of(http), enterprises=enterprises, csv_types=csv_types,
+                     date_range={"start": start_date, "end": end_date})
     return {
         "status": "started",
         "job_id": job["job_id"],
@@ -1361,15 +1368,26 @@ def _active_cost_centers(cc_data: dict | None) -> list[dict]:
 
 
 def _append_audit_log(entry: dict):
-    log_file = data_collector.data_dir / "audit_log.json"
-    logs = []
-    if log_file.exists():
-        try:
-            logs = json.loads(log_file.read_text(encoding="utf-8"))
-        except Exception:
-            logs = []
-    logs.append(entry)
-    log_file.write_text(json.dumps(logs, indent=2, default=str), encoding="utf-8")
+    audit_log.append_entry(entry)
+
+
+@router.get("/data/audit-log")
+async def get_audit_log(
+    request: Request,
+    action: str = Query(default=""),
+    actor: str = Query(default=""),
+    q: str = Query(default=""),
+    since: str = Query(default=""),
+    until: str = Query(default=""),
+    limit: int = Query(default=100, ge=1, le=1000),
+    offset: int = Query(default=0, ge=0),
+):
+    """Newest-first audit log entries with filters. Administrators only."""
+    from .auth import require_user
+    user = require_user(request)
+    if not user or not user.get("is_admin"):
+        return JSONResponse(status_code=403, content={"error": "Administrator access required"})
+    return audit_log.query(action=action, actor=actor, search=q, since=since, until=until, limit=limit, offset=offset)
 
 
 @router.get("/data/cost-center-unassigned-users")
@@ -1486,7 +1504,7 @@ async def get_cost_center_unassigned_users(
 
 
 @router.post("/data/cost-center-unassigned-users/assign")
-async def assign_cost_center_unassigned_users(request: AssignCostCenterUsersRequest):
+async def assign_cost_center_unassigned_users(request: AssignCostCenterUsersRequest, http: Request):
     """Assign selected users to an active enterprise cost center via GitHub API."""
     users = sorted({u.strip() for u in request.users if u.strip()}, key=str.lower)
     if not users:
@@ -1519,6 +1537,7 @@ async def assign_cost_center_unassigned_users(request: AssignCostCenterUsersRequ
     audit_entry = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "action": "assign_cost_center_users",
+        "actor": audit_log.actor_of(http),
         "enterprise": selected_slug,
         "cost_center_id": request.cost_center_id,
         "cost_center_name": target_cc.get("name", ""),
@@ -1538,7 +1557,7 @@ async def assign_cost_center_unassigned_users(request: AssignCostCenterUsersRequ
 
 
 @router.post("/data/cost-center-ai-credit-pool")
-async def set_cost_center_ai_credit_pool(request: CostCenterAiCreditPoolRequest):
+async def set_cost_center_ai_credit_pool(request: CostCenterAiCreditPoolRequest, http: Request):
     """Turn a cost center's AI credit included usage cap on or off.
 
     With the cap on, the cost center stops at the included credits its members'
@@ -1594,6 +1613,7 @@ async def set_cost_center_ai_credit_pool(request: CostCenterAiCreditPoolRequest)
     _append_audit_log({
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "action": "set_cost_center_ai_credit_pool",
+        "actor": audit_log.actor_of(http),
         "enterprise": selected_slug,
         "cost_center_id": request.cost_center_id,
         "cost_center_name": target_cc.get("name", ""),

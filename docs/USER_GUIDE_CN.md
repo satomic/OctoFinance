@@ -1,6 +1,6 @@
 # OctoFinance 完整使用指南
 
-适用版本：**v2.2.0**。[English](USER_GUIDE_EN.md)
+适用版本：**v2.3.0**。[English](USER_GUIDE_EN.md)
 
 OctoFinance 用于集中查看 GitHub Copilot 席位、采用情况、AI credits、账单与预算，并通过 AI 对话辅助成本治理。本指南按三个角色介绍功能；英文界面标签保留在操作步骤中，方便对照截图。
 
@@ -20,6 +20,7 @@ OctoFinance 用于集中查看 GitHub Copilot 席位、采用情况、AI credits
 | 修改 AI Credit Cap | 可以，受 GitHub 条件限制 | 不可以，只读 | 不可以 |
 | 直接设置成员个人预算 | 可以 | 仅合格成员，且 Cap 经验证开启 | 不可以，需申请 |
 | 授予 owner、审批申请、配置 PAT/SSO | 可以 | 不可以 | 不可以 |
+| 审计日志 | 可以 | 不可以 | 不可以 |
 
 > **先区分计量：**席位是访问授权；AI credits 是模型消耗计量；预算是美元金额控制。`input`、`output`、`cache_read`、`cache_write` 是报表提供的额外计量，不能直接当作 credits 或金额相加。页面数据受最近同步、报表覆盖和权限影响，不等同于最终实时账单。
 
@@ -383,6 +384,14 @@ Console 显示带时间的工具执行与同步进度；AI 正在启动不必然
 
 日常建议依次检查同步、未分配用户、模型与团队成本、待审请求，再处理闲置席位建议。执行真实写入前保留业务确认，不上传或转发 PAT、OAuth Secret、Cookie。
 
+### 1.17 审计日志
+
+**Dashboard > 审计日志** 记录谁在何时做了什么，仅管理员可见。每条变更以当前界面语言的一句话显示，按天分组，带类别标签，失败的操作带红色 **失败** 标记。点击一行查看带字段名的详情，**原始数据** 中是存储的原始记录。可按类别、用户、日期范围和文本筛选。
+
+![按天分组、展开一行详情的审计日志](../images/audit_log_en.png)
+
+记录范围：登录（含失败）、退出、SSO/PAT/同步/AI 对话设置、手动同步与 CSV 导入、报告分享、成本中心负责人与 AI Credit Cap、用户分配、Org 负责人权限与预算上限、负责人设置的预算、预算申请、AI 建议的审批，以及 AI 对话工具执行的每一次写操作（含当时登录的用户）。定时同步不记录。密钥类字段在写入前会被遮盖。v2.3.0 之前写入的 AI Credit Cap 记录没有用户信息。
+
 <a id="owner"></a>
 ## 第二章：Cost Center Owner
 
@@ -469,7 +478,13 @@ owner 不能配置 PAT/SSO、全局同步或导入 CSV，不能使用管理员 A
 2. 打开 **Dashboard > Org 负责人**，点击 **同步 Org 负责人**，再为该 org 打开 **允许负责人设置成员预算**。没有 org 预算、不属于任何 enterprise 或尚未同步的 org，开关为灰色；开启时会在 GitHub 上再次校验 org 预算。
 3. 全局开关 **个人预算不能超过 org 预算**（默认开启）对所有 org 负责人生效。
 
-Org 负责人在与 Cost Center Owner 相同的角色选择器中选择 `Org 负责人: <org> (<enterprise>)`。视图会显示 org 预算，**Org 用量** 页签展示归属该 org 的计费记录，**设置** 页签用于管理成员个人预算。保存前会在 GitHub 上再次校验负责人身份、成员的 org 成员关系以及 org 预算。成员的个人预算在整个 enterprise 中只有一份，其他负责人或管理员之后也可能修改，以最后一次保存为准。
+![Org 负责人页签：预算上限开关与各 org 的权限开关](../images/org_owners_admin_en.png)
+
+Org 负责人在与 Cost Center Owner 相同的角色选择器中选择 `Org 负责人: <org> (<enterprise>)`。视图会显示 org 预算，**Org 用量** 页签可切换用量范围（**计费归属本 org**，与账单和 org 预算一致；或 **成员的全部用量**，不论计费到哪个 org），**设置** 页签用于管理成员个人预算。保存前会在 GitHub 上再次校验负责人身份、成员的 org 成员关系以及 org 预算。成员的个人预算在整个 enterprise 中只有一份，其他负责人或管理员之后也可能修改，以最后一次保存为准。
+
+![Org 负责人视图：org 预算与成员的全部用量](../images/org_owner_usage_en.png)
+
+![带 org 预算上限提示的成员预算确认框](../images/org_owner_budget_en.png)
 
 <a id="user"></a>
 ## 第三章：普通用户

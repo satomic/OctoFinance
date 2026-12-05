@@ -369,6 +369,7 @@ func brCreate(c *Ctx) any {
 	requests = append(requests, entry)
 	SaveBudgetRequests(requests)
 	BudgetRequestsMu.Unlock()
+	brAuditEvent(entry)
 
 	return jx.M{"ok": true, "request": entry}
 }
@@ -472,6 +473,7 @@ func brReview(c *Ctx) any {
 	})
 	SaveBudgetRequests(requests)
 	BudgetRequestsMu.Unlock()
+	brAuditEvent(target)
 
 	if len(githubResult) > 0 && githubResult["status"] == "failed" {
 		return jx.M{
@@ -545,6 +547,7 @@ func brAmount(c *Ctx) any {
 	})
 	SaveBudgetRequests(requests)
 	BudgetRequestsMu.Unlock()
+	brAuditEvent(target)
 
 	if githubResult["status"] == "failed" {
 		return jx.M{
@@ -607,6 +610,7 @@ func brResync(c *Ctx) any {
 	})
 	SaveBudgetRequests(requests)
 	BudgetRequestsMu.Unlock()
+	brAuditEvent(target)
 
 	return jx.M{"ok": true, "request": target, "github_budget": result}
 }
@@ -689,5 +693,36 @@ func brDelete(c *Ctx) any {
 		kept = append(kept, r)
 	}
 	SaveBudgetRequests(kept)
+	action := "budget_request_deleted"
+	if isOwner && !c.IsAdmin() {
+		action = "budget_request_withdrawn"
+	}
+	AuditRecord(action, AuditActor(c), jx.M{
+		"request_id": requestID, "request_type": jx.GetOr(target, "request_type", brTypeBudget),
+		"user_login": jx.GetOr(target, "user_login", ""), "status": target["status"],
+	})
 	return jx.M{"ok": true, "deleted": requestID}
+}
+
+// brAuditEvent mirrors a request's latest history event into the central audit log.
+func brAuditEvent(target jx.M) {
+	history := jx.GetMaps(target, "history")
+	event := jx.M{}
+	if len(history) > 0 {
+		event = history[len(history)-1]
+	}
+	action := jx.Str(event["action"])
+	if action == "" {
+		action = "updated"
+	}
+	var comment any
+	if s := jx.Str(event["comment"]); s != "" {
+		comment = s
+	}
+	AuditRecord("budget_request_"+action, jx.Str(event["by"]), jx.M{
+		"request_id": jx.GetOr(target, "id", ""), "request_type": jx.GetOr(target, "request_type", brTypeBudget),
+		"user_login": jx.GetOr(target, "user_login", ""), "amount": event["amount"],
+		"cost_center_plan": target["cost_center_plan"], "comment": comment,
+		"github_status": event["github_budget_status"], "github_error": event["github_budget_error"],
+	})
 }

@@ -18,19 +18,7 @@ import (
 // Audit log (data/audit_log.json)
 // ---------------------------------------------------------------------------
 
-// AppendAuditLog appends an entry to data/audit_log.json.
-func AppendAuditLog(entry jx.M) {
-	path := filepath.Join(Collector.DataDir(), "audit_log.json")
-	mu := jx.FileLock(path)
-	mu.Lock()
-	defer mu.Unlock()
-	logs := jx.List(jx.ReadJSONOr(path, jx.L{}))
-	if logs == nil {
-		logs = jx.L{}
-	}
-	logs = append(logs, entry)
-	_ = jx.WriteJSON(path, logs)
-}
+// AppendAuditLog lives in audit.go.
 
 // ---------------------------------------------------------------------------
 // Period switch

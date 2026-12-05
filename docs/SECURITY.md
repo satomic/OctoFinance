@@ -1,6 +1,6 @@
 # OctoFinance — Responsible AI & Security
 
-> Applies to **v2.2.0**.
+> Applies to **v2.3.0**.
 
 ## Responsible AI (RAI) Notes
 
@@ -14,7 +14,7 @@ OctoFinance implements a strict human-in-the-loop pattern for all destructive or
 
 3. **Budget changes require authorization**: regular users can only request budgets. Administrators approve these requests. A cost center owner may directly create or update a current member's individual Copilot AI credits budget only while that center's AI Credit Cap is verified as enabled on GitHub. An organization owner may do the same for current org members only after an administrator enables it for that org, and only while the org has an AI credits budget on GitHub.
 
-4. **Audit trail** — executed operations are logged in `data/audit_log.json`. Budget decisions carry their own append-only history in `data/budget_requests.json` (who, when, amount, comment, and the GitHub sync outcome), surfaced in the **Approval History** tab.
+4. **Audit trail** — changes are logged in `data/audit_log.json` with time, action and the signed-in user: sign-ins (including failures), SSO/PAT/sync/AI chat settings, manual syncs and CSV imports, report sharing, cost center and organization owner changes, owner budget writes, budget requests, recommendation decisions, and every write made by an AI Chat tool (tool name, arguments and outcome). Values under secret-looking keys (token, password, secret) are masked before writing. Only administrators can read it, in **Dashboard › Audit Log** (`GET /api/data/audit-log`). Budget decisions carry their own append-only history in `data/budget_requests.json` (who, when, amount, comment, and the GitHub sync outcome), surfaced in the **Approval History** tab.
 
 ### Data Privacy
 

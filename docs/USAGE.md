@@ -1,6 +1,6 @@
 # OctoFinance Usage Guide
 
-> Applies to **v2.2.0**.
+> Applies to **v2.3.0**.
 
 For the complete role-based walkthrough with shared English light-theme screenshots, see the [English guide](USER_GUIDE_EN.md) or [中文指南](USER_GUIDE_CN.md).
 
@@ -123,7 +123,27 @@ Organization owners are the GitHub owners (`admin` role) of each organization, r
 2. Open **Dashboard > Org Owners**, click **Sync org owners**, then turn on **Owners may set member budgets** for the org. The switch stays disabled for orgs without an organization budget, outside any enterprise, or not synced yet.
 3. Optionally change **Individual budgets cannot exceed the organization budget** (on by default). It applies to every organization owner.
 
+![Org Owners tab with the global budget limit and the per-organization switch](../images/org_owners_admin_en.png)
+
 The owner then picks `Organization owner: <org> (<enterprise>)` in the role selector. The view shows the organization budget and two tabs: **Organization usage** (models, members, Input, Output & Cache; switch between **Billed to this org**, which counts only usage GitHub bills to the org and matches the org budget, and **All usage by members**, which counts everything the org's current members used regardless of which org is billed) and **Settings** (member individual budgets, edited the same way as for cost center owners). Budgets are read-only while the org has no AI credits budget. Before saving, the owner role, the member's org membership and the organization budget are checked again on GitHub. A member has one individual budget across the enterprise, so other owners or administrators may also change it; the latest save applies.
+
+![Organization owner view with the organization budget and usage of all members](../images/org_owner_usage_en.png)
+
+![Member budget confirmation showing the organization budget limit](../images/org_owner_budget_en.png)
+
+*Illustrative logins and data.*
+
+---
+
+## Audit Log (administrator)
+
+**Dashboard > Audit Log** shows who changed what, newest first, grouped by day. Each change is one sentence, such as "As owner of nekoaru, set riley-demo's budget to $150.00", with a category tag (Sign-in, Settings, Data, Cost centers, Org owners, Budget requests, AI) and a red **Failed** badge when the change failed. Click a row for its details; **Raw data** shows the stored entry.
+
+Recorded: sign-ins (including failed ones) and sign-outs, SSO, PAT, sync and AI chat settings, manual syncs and CSV imports, report sharing, cost center owners, AI Credit Cap and assignments, org owner access and the budget limit, budgets set by owners, budget requests, recommendation decisions, and every write made by AI Chat tools. Scheduled and startup syncs are not recorded because no user starts them.
+
+Filter by category, user, date range or text in the details. Only administrators can open the log, and secrets are never stored.
+
+![Audit Log tab with readable entries and one row expanded](../images/audit_log_en.png)
 
 ---
 

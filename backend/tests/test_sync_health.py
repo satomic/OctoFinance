@@ -234,6 +234,7 @@ class ReplaceTokenAPITests(unittest.TestCase):
         self.enterContext(patch("backend.app.services.pat_manager.PATS_FILE", Path(directory) / "pats.json"))
         self.pats = PATManager()
         self.pats.load()
+        self.enterContext(patch("backend.app.services.audit_log._audit_file", lambda: Path(directory) / "audit_log.json"))
         self.pat = self.pats.add("prod", "ghp_old")
         self.pats.update(self.pat["id"], user_login="octo", credential=credential_health.classify(401))
         self.pats.add("other", "ghp_taken")

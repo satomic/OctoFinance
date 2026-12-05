@@ -147,6 +147,7 @@ func authSetup(c *Ctx) any {
 	if err := Auth.SaveCredentials(username, *body.Password); err != nil {
 		return HTTPError(500, err.Error())
 	}
+	AuditRecord("auth_setup", username, nil)
 	token := Auth.CreateSession(username, username, "", "local", true, nil)
 	setSessionCookie(c.W, c.R, token)
 	return jx.M{"ok": true}
@@ -167,8 +168,14 @@ func authLogin(c *Ctx) any {
 	stored := jx.Str(creds["username"])
 	if strings.TrimSpace(*body.Username) != stored ||
 		!Auth.VerifyPassword(*body.Password, jx.Str(creds["password_hash"]), jx.Str(creds["salt"])) {
+		attempted := strings.TrimSpace(*body.Username)
+		if attempted == "" {
+			attempted = "anonymous"
+		}
+		AuditRecord("login_failed", attempted, jx.M{"method": "local"})
 		return jx.M{"error": "Invalid username or password."}
 	}
+	AuditRecord("login", stored, jx.M{"method": "local", "is_admin": true})
 	token := Auth.CreateSession(stored, stored, "", "local", true, nil)
 	setSessionCookie(c.W, c.R, token)
 	return jx.M{"ok": true}
@@ -176,6 +183,9 @@ func authLogin(c *Ctx) any {
 
 func authLogout(c *Ctx) any {
 	if ck, err := c.R.Cookie(sessionCookie); err == nil {
+		if session := Auth.GetSession(ck.Value); session != nil {
+			AuditRecord("logout", jx.Str(session["login"]), nil)
+		}
 		Auth.DestroySession(ck.Value)
 	}
 	http.SetCookie(c.W, &http.Cookie{
@@ -270,8 +280,10 @@ func githubCallback(c *Ctx) any {
 	}
 	admin := Auth.IsAdminLogin(login)
 	if !admin && !jx.GetBoolDef(cfg, "allow_all_users", true) {
+		AuditRecord("login_failed", login, jx.M{"method": "github", "reason": "not_allowed"})
 		return redirect(c, "/?auth_error=not_allowed")
 	}
+	AuditRecord("login", login, jx.M{"method": "github", "is_admin": admin})
 	name := jx.Str(ghUser["name"])
 	if name == "" {
 		name = login
@@ -352,6 +364,15 @@ func updateGithubConfig(c *Ctx) any {
 	if _, err := Auth.SaveOAuthConfig(updates); err != nil {
 		return jx.M{"error": err.Error()}
 	}
+	details := jx.M{}
+	for k, v := range updates {
+		if k != "client_secret" {
+			details[k] = v
+		}
+	}
+	_, secretChanged := updates["client_secret"]
+	details["client_secret_changed"] = secretChanged
+	AuditRecord("update_sso_config", AuditActor(c), details)
 	if _, ok := updates["host"]; ok {
 		Engine.ScheduleCLIHostRefresh()
 	}

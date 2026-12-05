@@ -1,10 +1,10 @@
 # OctoFinance Complete User Guide
 
-Applies to **v2.2.0**. [简体中文](USER_GUIDE_CN.md)
+Applies to **v2.3.0**. [简体中文](USER_GUIDE_CN.md)
 
 OctoFinance brings GitHub Copilot seats, adoption, AI credits, billing and budgets into one workspace, with an AI assistant for analysis and operational tasks. This guide is organized around the three user roles.
 
-All screenshots use the **English interface and light theme**. Both language editions reuse the same images. A few older screenshots still show an earlier release, so tab counts and control positions may differ slightly from v2.2.0. Screenshots of role views and of tables that would otherwise contain real accounts use illustrative logins such as `alex-demo`; they are not actual users, budgets or grants.
+All screenshots use the **English interface and light theme**. Both language editions reuse the same images. A few older screenshots still show an earlier release, so tab counts and control positions may differ slightly from v2.3.0. Screenshots of role views and of tables that would otherwise contain real accounts use illustrative logins such as `alex-demo`; they are not actual users, budgets or grants.
 
 **Contents**
 
@@ -20,6 +20,7 @@ All screenshots use the **English interface and light theme**. Both language edi
 | Change AI Credit Cap | Yes, subject to GitHub restrictions | Read-only | No |
 | Set member individual budgets directly | Yes | Eligible members only, with a verified enabled cap | Submit a request instead |
 | Grant ownership, review requests, configure PAT/SSO | Yes | No | No |
+| Audit log | Yes | No | No |
 
 > **Keep the units separate.** A seat grants access. AI credits measure model consumption. A budget controls monetary spending. The CSV fields `input`, `output`, `cache_read` and `cache_write` are additional usage measures, not interchangeable with credits or dollars. Displayed data depends on permissions, the last sync and imported report coverage; it is not necessarily a live final invoice.
 
@@ -383,6 +384,14 @@ Each line carries a timestamp, a source tag and a level. An `[ERROR]` line names
 
 Regularly check sync, unassigned users, model/team cost trends and pending requests before acting on idle-seat recommendations. Keep business approval for real writes. Never share PATs, OAuth secrets or session cookies in troubleshooting messages.
 
+### 1.17 Audit Log
+
+**Dashboard > Audit Log** records who changed what, for administrators only. Each change appears as one sentence in your language, grouped by day, with a category tag and a red **Failed** badge on failures. Click a row for labeled details; **Raw data** shows the stored entry. Filter by category, user, date range or text.
+
+![Audit Log with readable entries grouped by day and one row expanded](../images/audit_log_en.png)
+
+It covers sign-ins (including failures), sign-outs, SSO/PAT/sync/AI chat settings, manual syncs and CSV imports, report sharing, cost center owners and AI Credit Cap, assignments, org owner access and the budget limit, budgets set by owners, budget requests, recommendation decisions, and every write made by AI Chat tools with the signed-in user. Scheduled syncs are not recorded. Secrets are masked before writing. AI Credit Cap entries written before v2.3.0 have no user.
+
 <a id="owner"></a>
 ## Chapter 2: Cost Center Owners
 
@@ -469,7 +478,13 @@ Owners (`admin` role) of each GitHub organization are read on every **Sync Data*
 2. Open **Dashboard > Org Owners**, select **Sync org owners**, and turn on **Owners may set member budgets** for the org. The switch is disabled for orgs without an organization budget, outside any enterprise, or not yet synced; enabling re-checks the budget on GitHub.
 3. The global **Individual budgets cannot exceed the organization budget** switch (on by default) applies to every organization owner.
 
-The org owner then selects `Organization owner: <org> (<enterprise>)` in the same role selector used for cost centers. The view shows the organization budget, an **Organization usage** tab with billing records attributed to that org, and a **Settings** tab with member individual budgets. Saving re-checks the owner role, the member's org membership and the organization budget on GitHub. A member's individual budget is shared across the enterprise, so another owner or an administrator may change it later; the latest save applies.
+![Org Owners tab with the budget limit switch and per-organization access](../images/org_owners_admin_en.png)
+
+The org owner then selects `Organization owner: <org> (<enterprise>)` in the same role selector used for cost centers. The view shows the organization budget, an **Organization usage** tab with a scope switch (**Billed to this org**, matching the bill and the org budget, or **All usage by members**, whichever org is billed), and a **Settings** tab with member individual budgets. Saving re-checks the owner role, the member's org membership and the organization budget on GitHub. A member's individual budget is shared across the enterprise, so another owner or an administrator may change it later; the latest save applies.
+
+![Organization owner view: organization budget and all usage by members](../images/org_owner_usage_en.png)
+
+![Member budget confirmation with the organization budget limit](../images/org_owner_budget_en.png)
 
 <a id="user"></a>
 ## Chapter 3: Regular Users

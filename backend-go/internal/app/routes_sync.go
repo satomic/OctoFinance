@@ -73,6 +73,7 @@ func syncAll(c *Ctx) any {
 			dc.SyncAll(ctx, logFn)
 		}
 	}, "manual")
+	AuditRecord("start_sync", AuditActor(c), jx.M{"scope": "all"})
 	return jx.M{"status": "started"}
 }
 
@@ -90,6 +91,7 @@ func syncDatasetRoute(c *Ctx) any {
 			dc.SyncDataset(ctx, dataset, logFn)
 		}
 	}, "manual")
+	AuditRecord("start_sync", AuditActor(c), jx.M{"scope": "dataset", "dataset": dataset})
 	return jx.M{"status": "started", "dataset": dataset}
 }
 
@@ -104,6 +106,7 @@ func syncOrgRoute(c *Ctx) any {
 			dc.SyncOrg(ctx, org, logFn)
 		}
 	}, "manual")
+	AuditRecord("start_sync", AuditActor(c), jx.M{"scope": "org", "org": org})
 	return jx.M{"status": "started"}
 }
 

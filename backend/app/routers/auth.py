@@ -19,6 +19,7 @@ from fastapi import APIRouter, Cookie, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 
+from ..services import audit_log
 from ..services.auth_store import auth_store
 from ..services.github_host import DEFAULT_HOST, api_base_url, normalize_host, web_base_url
 
@@ -216,6 +217,7 @@ async def auth_setup(params: SetupParams, request: Request, response: Response):
         return {"error": "Username and password are required."}
 
     auth_store.save_credentials(username, params.password)
+    audit_log.record("auth_setup", username)
     token = auth_store.create_session(
         login=username, name=username, auth_type="local", is_admin=True
     )
@@ -233,6 +235,7 @@ async def auth_login(params: LoginParams, request: Request, response: Response):
     if params.username.strip() != auth_data["username"] or not auth_store.verify_password(
         params.password, auth_data["password_hash"], auth_data["salt"]
     ):
+        audit_log.record("login_failed", params.username.strip() or "anonymous", method="local")
         return {"error": "Invalid username or password."}
 
     token = auth_store.create_session(
@@ -241,6 +244,7 @@ async def auth_login(params: LoginParams, request: Request, response: Response):
         auth_type="local",
         is_admin=True,
     )
+    audit_log.record("login", auth_data["username"], method="local", is_admin=True)
     _set_session_cookie(response, token, request)
     return {"ok": True}
 
@@ -248,6 +252,9 @@ async def auth_login(params: LoginParams, request: Request, response: Response):
 @router.post("/logout")
 async def auth_logout(response: Response, octofinance_session: str | None = Cookie(default=None)):
     """Clear session."""
+    session = auth_store.get_session(octofinance_session)
+    if session:
+        audit_log.record("logout", session.get("login", ""))
     auth_store.destroy_session(octofinance_session)
     response.delete_cookie(SESSION_COOKIE, path="/")
     return {"ok": True}
@@ -342,6 +349,7 @@ async def github_callback(request: Request, code: str = "", state: str = "", err
 
     admin = auth_store.is_admin_login(login)
     if not admin and not cfg.get("allow_all_users", True):
+        audit_log.record("login_failed", login, method="github", reason="not_allowed")
         return RedirectResponse(url="/?auth_error=not_allowed", status_code=302)
 
     token = auth_store.create_session(
@@ -352,6 +360,7 @@ async def github_callback(request: Request, code: str = "", state: str = "", err
         is_admin=admin,
         github_id=gh_user.get("id"),
     )
+    audit_log.record("login", login, method="github", is_admin=admin)
     secure = _is_secure_request(request)
     logger.info(
         "[auth] GitHub login OK: user=%s admin=%s origin=%s secure_cookie=%s",
@@ -384,7 +393,7 @@ async def get_github_config():
 
 
 @router.put("/github/config")
-async def update_github_config(params: OAuthConfigParams):
+async def update_github_config(params: OAuthConfigParams, request: Request):
     """Update OAuth settings. Blank client_secret keeps the stored value."""
     updates = params.model_dump(exclude_none=True)
     if not updates.get("client_secret"):
@@ -393,6 +402,9 @@ async def update_github_config(params: OAuthConfigParams):
         auth_store.save_oauth_config(**updates)
     except ValueError as exc:
         return {"error": str(exc)}
+    audit_log.record("update_sso_config", audit_log.actor_of(request), **{
+        key: value for key, value in updates.items() if key != "client_secret"
+    }, client_secret_changed="client_secret" in updates)
     if "host" in updates:
         from ..services.copilot_engine import copilot_engine
         copilot_engine.schedule_cli_host_refresh()

@@ -6,9 +6,10 @@ Supports background sync with real-time SSE log streaming.
 import asyncio
 import json
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request
 from starlette.responses import StreamingResponse
 
+from ..services import audit_log
 from ..services.api_manager import api_manager
 from ..services.data_collector import DataCollector, data_collector, create_session_collector
 from ..services.session_manager import SESSIONS_DIR
@@ -61,7 +62,7 @@ async def sync_stream():
 
 
 @router.post("/sync")
-async def sync_all(session_id: str | None = Query(default=None)):
+async def sync_all(http: Request, session_id: str | None = Query(default=None)):
     """Trigger a full data sync for all discovered organizations.
     Returns immediately; sync runs in background with logs streamed via /sync/stream."""
     if sync_manager.is_syncing:
@@ -74,11 +75,12 @@ async def sync_all(session_id: str | None = Query(default=None)):
             await collector.sync_all(log_fn=log_fn)
 
     sync_manager.run_in_background(_do_sync)
+    audit_log.record("start_sync", audit_log.actor_of(http), scope="all")
     return {"status": "started"}
 
 
 @router.post("/sync/dataset/{dataset}")
-async def sync_dataset(dataset: str, session_id: str | None = Query(default=None)):
+async def sync_dataset(dataset: str, http: Request, session_id: str | None = Query(default=None)):
     """Trigger a sync for a single enterprise-scoped dataset only.
 
     Supported datasets: 'cost_centers', 'budgets', 'enterprise_teams', 'org_owners'. Runs in
@@ -98,11 +100,12 @@ async def sync_dataset(dataset: str, session_id: str | None = Query(default=None
             await collector.sync_dataset(dataset, log_fn=log_fn)
 
     sync_manager.run_in_background(_do_sync)
+    audit_log.record("start_sync", audit_log.actor_of(http), scope="dataset", dataset=dataset)
     return {"status": "started", "dataset": dataset}
 
 
 @router.post("/sync/{org}")
-async def sync_org(org: str, session_id: str | None = Query(default=None)):
+async def sync_org(org: str, http: Request, session_id: str | None = Query(default=None)):
     """Trigger data sync for a specific organization.
     Returns immediately; sync runs in background."""
     if sync_manager.is_syncing:
@@ -115,6 +118,7 @@ async def sync_org(org: str, session_id: str | None = Query(default=None)):
             await collector.sync_org(org, log_fn=log_fn)
 
     sync_manager.run_in_background(_do_sync)
+    audit_log.record("start_sync", audit_log.actor_of(http), scope="org", org=org)
     return {"status": "started"}
 
 

@@ -1,6 +1,6 @@
 # OctoFinance — Feature Details & API Reference
 
-> Applies to **v2.2.0**.
+> Applies to **v2.3.0**.
 
 ## Copilot SDK Agentic AI (Core)
 
@@ -91,6 +91,8 @@ Two sign-in paths, both landing on the same session model:
 |------|----------------------|-------|
 | **Administrator** | Local login, a GitHub login on the admin allow-list, or the owner of any configured PAT | Full platform, identical for local and SSO logins |
 | **Regular user** | Any other GitHub account | Personal portal only — their own data plus budget requests |
+| **Cost center owner** | A regular user an administrator marked as owner of a cost center | Personal portal plus that center's usage and member budgets |
+| **Organization owner** | A GitHub owner of an organization, after an administrator enables the organization | Personal portal plus that organization's usage and member budgets |
 
 Role enforcement is server-side in `main.py`'s auth middleware: non-admins may only reach `/api/auth/*`, `/api/me/*` and `/api/budget-requests`; everything else returns `403`. Setting **Allow any GitHub user to sign in** to off restricts login to admins and PAT owners.
 
@@ -239,6 +241,21 @@ Scheduled syncs run unattended. Before this, a PAT that expired or lost a permis
 
 ![Sync health notice for a rejected PAT and a failed scheduled sync](../images/sync_alert_failed_en.png)
 
+## Organization Owners
+
+- Each organization's owners (GitHub `admin` role) and members are read on every Sync Data (dataset `org_owners`, also refreshable on its own); a failed lookup keeps the previous snapshot
+- **Dashboard → Org Owners** lists every organization with its owners, members, enterprise and organization AI credits budget. A per-org switch, **off by default**, lets the org's owners set member budgets; it can only be turned on when the org is in an enterprise and has an organization-scope AI credits budget on GitHub (checked live)
+- A global switch, **on by default**, keeps a member's individual budget at or below the organization budget (the smallest one when several apply)
+- Org owners pick the organization in the same role selector as cost center owners. The view shows the org budget, usage with a scope switch (**Billed to this org**, which matches the bill and the org budget, or **All usage by members**, whichever org is billed), and a member budget editor
+- Every budget save re-checks on GitHub that the user is still an active org owner, the target an active member, and the org budget still exists and is not exceeded. Budgets are enterprise-level individual budgets; when several owners or administrators change the same member, the latest save applies
+- Settings live in `data/org_owner_settings.json`; snapshots in `data/org_owners/{org}_latest.json`
+
+## Audit Log
+
+- **Dashboard → Audit Log** (administrators only) records who changed what and when: sign-ins (including failures), sign-out, SSO/PAT/sync/AI chat settings, manual syncs, CSV upload and fetch, report sharing, cost center owners, AI Credit Cap and assignments, org owner access and budget limit, budgets set by owners, budget requests, recommendation decisions, and every write made by an AI Chat tool (tool, arguments, outcome and the signed-in user)
+- Each change is shown as one sentence in the UI language, grouped by day, with a category tag and a red **Failed** badge; expand a row for labeled details and the raw entry. Filter by category, user, date range and text
+- Text under secret-looking keys (token, password, secret) is masked before writing. Stored in `data/audit_log.json`
+
 ## Cost Center Report Sharing
 
 - Per-cost-center HTML report, shareable via a tokenized public link (`/share/cc/{token}`) with no OctoFinance account required
@@ -309,6 +326,9 @@ Scheduled syncs run unattended. Before this, a PAT that expired or lost a permis
 | `/api/me/dashboard` | GET | any user | Own seats, activity, AI credits, spend, budget, cost centers. Params: `period`, `date_from`, `date_to`, `live` |
 | `/api/me/budget` | GET | any user | Live budget snapshot + current-month AI cost |
 | `/api/me/cost-centers` | GET | any user | Selectable cost centers, flagged with current/inherited membership |
+| `/api/me/owned-orgs` | GET | any user | Organizations the user owns and an administrator enabled |
+| `/api/me/owned-org` | GET | org owner | Org budget, usage (`scope=billed\|members`, `period`) and member budgets |
+| `/api/me/owned-org/user-budget` | PUT | org owner | Create or update a member's individual AI credits budget (re-verified live) |
 
 ### Budget requests
 
@@ -341,6 +361,10 @@ Scheduled syncs run unattended. Before this, a PAT that expired or lost a permis
 | Endpoint | Method | Access | Description |
 |----------|--------|--------|-------------|
 | `/api/health` | GET | admin | Health check — users, orgs, AI engine status, version, `sync` (last run, last success, cron) and `credential_problems` |
+| `/api/data/audit-log` | GET | admin | Audit entries, newest first. Params: `action` (comma-separated), `actor`, `q`, `since`, `until`, `limit`, `offset` |
+| `/api/data/org-owners` | GET | admin | Every organization with owners, members, enterprise, org budget and owner budget access |
+| `/api/data/org-owner-setting` | PUT | admin | Turn owner budget access on/off for an organization (on requires an org budget) |
+| `/api/data/org-owner-budget-limit` | PUT | admin | Global "member budget cannot exceed the org budget" switch |
 | `/api/data/user-roster` | GET | admin | Every known GitHub user (`login`, `name`), used by the browser's demo mode to know which strings to alias |
 | `/api/data/orgs` | GET | admin | All discovered organizations, grouped by enterprise |
 | `/api/data/overview` | GET | admin | Global overview (seats, costs, waste) |
@@ -408,7 +432,9 @@ PATs and settings are managed through the web UI (**Settings** modal):
 | `data/pats.json` | PATs and app settings |
 | `data/budget_requests.json` | Budget requests + approval history |
 | `data/cc_shares.json` | Cost center share links |
-| `data/audit_log.json` | Executed operations |
+| `data/audit_log.json` | Audit log: who changed what (admin-only, secrets masked) |
+| `data/org_owner_settings.json` | Per-organization owner budget access and the global budget limit |
+| `data/org_owners/{org}_latest.json` | Organization owners, members and owning enterprise from the last sync |
 | `data/sync_status.json` | Outcome of the last sync run and the last successful sync time |
 | `data/saved_prompts.json` | Saved chat prompts (owner, shared flag, usage stats) |
 | `data/{category}/{org}_latest.json` | Synced GitHub data (seats, billing, usage, usage_users, metrics, ai_credits, cost_centers, budgets, enterprise) |

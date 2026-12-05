@@ -40,12 +40,8 @@ class GetRecommendationsParams(BaseModel):
 
 def _append_audit_log(entry: dict):
     """Append an entry to the audit log file."""
-    log_file = config.data_dir / "audit_log.json"
-    existing = []
-    if log_file.exists():
-        existing = json.loads(log_file.read_text(encoding="utf-8"))
-    existing.append(entry)
-    log_file.write_text(json.dumps(existing, indent=2, default=str), encoding="utf-8")
+    from ..services.audit_log import append_entry
+    append_entry(entry)
 
 
 def create_action_tools(api_manager: APIManager | None = None, collector: DataCollector | None = None) -> list:

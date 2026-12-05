@@ -458,7 +458,12 @@ func dataUploadCSV(c *Ctx) any {
 	if err != nil {
 		panic(err)
 	}
-	return IngestCSVText(strings.TrimPrefix(string(content), "\xef\xbb\xbf"))
+	result := IngestCSVText(strings.TrimPrefix(string(content), "\xef\xbb\xbf"))
+	AuditRecord("upload_csv", AuditActor(c), jx.M{
+		"filename": hdr.Filename, "csv_type": result["csv_type"], "date_range": result["date_range"],
+		"new_rows": result["new_rows"], "error": result["error"],
+	})
+	return result
 }
 
 type dataFetchCSVReq struct {
@@ -519,6 +524,9 @@ func dataFetchCSV(c *Ctx) any {
 	Syncs.RunInBackground(func(ctx context.Context, logFn LogFn) {
 		CSVFetchAndIngest(ctx, enterprises, start, end, csvTypes, logFn)
 	}, "manual")
+	AuditRecord("fetch_csv", AuditActor(c), jx.M{
+		"enterprises": enterprises, "csv_types": csvTypes, "date_range": jx.M{"start": start, "end": end},
+	})
 	return jx.M{
 		"status":      "started",
 		"job_id":      job["job_id"],

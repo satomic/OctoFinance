@@ -26,6 +26,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from ..config import DATA_DIR
+from ..services import audit_log
 from ..services.budget_provisioner import provision_user_budget
 from ..services.cost_center_provisioner import apply_membership_change, diff_membership
 from .auth import require_user
@@ -240,6 +241,7 @@ async def create_budget_request(payload: CreateBudgetRequest, request: Request):
         requests = _load()
         requests.append(entry)
         _save(requests)
+    _audit(entry)
 
     return {"ok": True, "request": entry}
 
@@ -334,6 +336,7 @@ async def review_budget_request(payload: ReviewBudgetRequest, request: Request):
             "github_budget_error": applied.get("error"),
         })
         _save(requests)
+    _audit(target)
 
     if github_result and github_result.get("status") == "failed":
         return {
@@ -413,6 +416,7 @@ async def update_budget_amount(payload: ReviewBudgetRequest, request: Request):
             "github_budget_error": github_result.get("error"),
         })
         _save(requests)
+    _audit(target)
 
     if github_result.get("status") == "failed":
         return {
@@ -473,6 +477,7 @@ async def resync_budget_request(payload: ReviewBudgetRequest, request: Request):
             "github_budget_error": result.get("error"),
         })
         _save(requests)
+    _audit(target)
 
     return {"ok": True, "request": target, "github_budget": result}
 
@@ -535,4 +540,21 @@ async def delete_budget_request(request_id: str, request: Request):
 
         _save([r for r in requests if r.get("id") != request_id])
 
+    audit_log.record(
+        "budget_request_withdrawn" if is_owner and not user.get("is_admin") else "budget_request_deleted",
+        user.get("login", ""), request_id=request_id, request_type=target.get("request_type", TYPE_BUDGET),
+        user_login=target.get("user_login", ""), status=target.get("status"),
+    )
     return {"ok": True, "deleted": request_id}
+
+
+def _audit(target: dict) -> None:
+    """Mirror a request's latest history event into the central audit log."""
+    event = (target.get("history") or [{}])[-1]
+    audit_log.record(
+        f"budget_request_{event.get('action', 'updated')}", event.get("by", ""),
+        request_id=target.get("id", ""), request_type=target.get("request_type", TYPE_BUDGET),
+        user_login=target.get("user_login", ""), amount=event.get("amount"),
+        cost_center_plan=target.get("cost_center_plan"), comment=event.get("comment") or None,
+        github_status=event.get("github_budget_status"), github_error=event.get("github_budget_error"),
+    )
