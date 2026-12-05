@@ -235,6 +235,41 @@ class GitHubAPI:
             self._record_failure(f"org_members {org}", detail=str(e))
             return []
 
+    async def get_org_admins(self, org: str) -> list[dict]:
+        """Organization owners (members with the ``admin`` role).
+
+        API: GET /orgs/{org}/members?role=admin
+        Raises on any failure so a sync never mistakes an error for "no owners".
+        """
+        admins = []
+        page = 1
+        while True:
+            resp = await self.client.get(
+                f"/orgs/{org}/members",
+                params={"role": "admin", "per_page": 100, "page": page},
+            )
+            resp.raise_for_status()
+            batch = resp.json()
+            if not batch:
+                break
+            admins.extend(batch)
+            if len(batch) < 100:
+                break
+            page += 1
+        return admins
+
+    async def get_org_membership(self, org: str, username: str) -> dict | None:
+        """A user's live membership in an organization (``role``, ``state``).
+
+        API: GET /orgs/{org}/memberships/{username}
+        Returns None when the user is not a member; raises on other failures.
+        """
+        resp = await self.client.get(f"/orgs/{org}/memberships/{username}")
+        if resp.status_code == 404:
+            return None
+        resp.raise_for_status()
+        return resp.json()
+
     async def get_team_members(self, org: str, team_slug: str) -> list[dict]:
         """Get all members of a team within an organization.
         API: GET /orgs/{org}/teams/{team_slug}/members

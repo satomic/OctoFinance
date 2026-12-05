@@ -132,7 +132,7 @@ async function postSync(url: string) {
 export function useDatasetSync() {
   const [syncing, setSyncing] = useState(false);
 
-  const runSync = useCallback(async (dataset: "cost_centers" | "budgets" | "enterprise_teams", onDone?: () => void) => {
+  const runSync = useCallback(async (dataset: "cost_centers" | "budgets" | "enterprise_teams" | "org_owners", onDone?: () => void) => {
     setSyncing(true);
     try {
       await fetch(`/api/sync/dataset/${dataset}`, { method: "POST" }).catch(() => {});

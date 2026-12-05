@@ -4,13 +4,14 @@
 
 For the complete role-based walkthrough with shared English light-theme screenshots, see the [English guide](USER_GUIDE_EN.md) or [中文指南](USER_GUIDE_CN.md).
 
-OctoFinance's interface depends on your sign-in role and any cost center ownership grants:
+OctoFinance's interface depends on your sign-in role and any owner grants:
 
 | You are… | You get… |
 |----------|----------|
 | **Administrator** | Full platform: AI chat, all dashboards, PAT/SSO settings, approvals |
 | **Regular GitHub user** | Personal portal: your own usage, your budget and cost centers, budget requests |
 | **Cost center owner** | Personal portal plus a role selector for each cost center you own, with center usage and eligible member budget management |
+| **Organization owner** | When an administrator enables it for the org: the same role selector with org usage and member budget management |
 
 ---
 
@@ -111,6 +112,18 @@ The **Cost center usage** view shows the current credit pool, consumed and remai
 ![Member budget confirmation with the current amount and consumption, a monthly amount field, and a hard-limit checkbox](../images/cost_center_owner_budget.png)
 
 The example shows the editor before saving. Budget editing requires a verified enabled AI Credit Cap and available budget data. If the cap is off, its state cannot be verified, or budget data is unavailable, the interface remains read-only and explains why. Membership and cap status are checked again before saving.
+
+---
+
+## Organization Owner Portal
+
+Organization owners are the GitHub owners (`admin` role) of each organization, read on every Sync Data. An administrator lets them manage member budgets per organization:
+
+1. Create an AI credits budget for the organization on GitHub (enterprise billing budgets, scope *Organization*).
+2. Open **Dashboard > Org Owners**, click **Sync org owners**, then turn on **Owners may set member budgets** for the org. The switch stays disabled for orgs without an organization budget, outside any enterprise, or not synced yet.
+3. Optionally change **Individual budgets cannot exceed the organization budget** (on by default). It applies to every organization owner.
+
+The owner then picks `Organization owner: <org> (<enterprise>)` in the role selector. The view shows the organization budget and two tabs: **Organization usage** (models, members, Input, Output & Cache; switch between **Billed to this org**, which counts only usage GitHub bills to the org and matches the org budget, and **All usage by members**, which counts everything the org's current members used regardless of which org is billed) and **Settings** (member individual budgets, edited the same way as for cost center owners). Budgets are read-only while the org has no AI credits budget. Before saving, the owner role, the member's org membership and the organization budget are checked again on GitHub. A member has one individual budget across the enterprise, so other owners or administrators may also change it; the latest save applies.
 
 ---
 

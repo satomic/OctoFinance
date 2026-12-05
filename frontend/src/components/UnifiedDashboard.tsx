@@ -8,6 +8,7 @@ import { EnterpriseTeamsDashboard } from "./EnterpriseTeamsDashboard";
 import { UnassignedCostCenterUsersDashboard } from "./UnassignedCostCenterUsersDashboard";
 import { BudgetsDashboard } from "./BudgetsDashboard";
 import { BudgetRequestsAdmin } from "./BudgetRequestsAdmin";
+import { OrgOwnersDashboard } from "./OrgOwnersDashboard";
 interface Props {
   refreshKey: number;
 }
@@ -17,7 +18,7 @@ export function UnifiedDashboard({ refreshKey }: Props) {
   const ui = useUIState();
   const tab = ui.dashboardTab ?? "metrics";
   const setTab = useCallback(
-    (v: "metrics" | "routing" | "ai" | "usage" | "costcenter" | "unassigned" | "budgets" | "requests" | "entteams") => ui.patch({ dashboardTab: v }),
+    (v: "metrics" | "routing" | "ai" | "usage" | "costcenter" | "unassigned" | "budgets" | "requests" | "entteams" | "orgowners") => ui.patch({ dashboardTab: v }),
     [ui],
   );
 
@@ -88,6 +89,13 @@ export function UnifiedDashboard({ refreshKey }: Props) {
           >
             {t("budgetReq.tab")}
           </button>
+          <button
+            className={`btn btn-small btn-toggle ${tab === "orgowners" ? "btn-toggle-active" : ""}`}
+            data-help-anchor="dashboard/orgowners"
+            onClick={() => setTab("orgowners")}
+          >
+            {t("orgOwnerAdmin.tab")}
+          </button>
         </div>
       </div>
 
@@ -103,6 +111,8 @@ export function UnifiedDashboard({ refreshKey }: Props) {
         <EnterpriseTeamsDashboard refreshKey={refreshKey} />
       ) : tab === "budgets" ? (
         <BudgetsDashboard refreshKey={refreshKey} />
+      ) : tab === "orgowners" ? (
+        <OrgOwnersDashboard refreshKey={refreshKey} />
       ) : tab === "requests" ? (
         <BudgetRequestsAdmin refreshKey={refreshKey} />
       ) : (

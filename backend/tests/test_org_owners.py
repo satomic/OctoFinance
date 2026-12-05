@@ -1,0 +1,193 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, patch
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from backend.app.routers import org_owner as routes
+from backend.app.services import org_owners
+from backend.app.services.data_collector import DataCollector
+
+
+def org_budget(amount=100, org="Acme", **overrides):
+    return {
+        "id": "org-budget", "budget_type": "BundlePricing", "budget_scope": "organization",
+        "budget_product_sku": "ai_credits", "budget_entity_name": org, "budget_amount": amount,
+        **overrides,
+    }
+
+
+class OrgOwnerAPITests(unittest.TestCase):
+    def setUp(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.object(org_owners, "SETTINGS_FILE", Path(directory) / "settings.json"))
+        self.snapshots = {"Acme": {
+            "org": "Acme", "enterprise": "ent",
+            "admins": [{"login": "Alice"}],
+            "members": [{"login": "Alice"}, {"login": "bob"}],
+        }}
+        self.enterContext(patch.object(org_owners.data_collector, "load_all_latest", side_effect=lambda category: self.snapshots if category == "org_owners" else {}))
+        self.enterContext(patch.object(org_owners.data_collector, "load_latest", side_effect=lambda category, name: self.snapshots.get(name) if category == "org_owners" else None))
+        self.enterContext(patch.object(routes, "cached_budgets", return_value=[]))
+        self.enterContext(patch.object(routes, "_append_audit_log"))
+        self.records = [
+            {"organization": "acme", "username": "Bob", "date": "2026-09-01", "quantity": "10", "gross_amount": "1"},
+            {"organization": "other", "username": "bob", "date": "2026-09-01", "quantity": "999"},
+        ]
+        self.enterContext(patch.object(routes, "load_all_csv_records", return_value=self.records))
+        self.api = AsyncMock()
+        self.api.get_all_budgets_paginated.return_value = [org_budget()]
+        self.api.get_org_membership.side_effect = lambda org, login: {"role": "admin" if login.lower() == "alice" else "member", "state": "active"}
+        self.api.create_budget.return_value = {"budget": {"id": "created"}}
+        self.enterContext(patch.object(routes.api_manager, "get_api_for_enterprise", return_value=self.api))
+        self.enterContext(patch.object(routes.api_manager, "get_api_for_org", return_value=self.api))
+        self.enterContext(patch.object(routes.api_manager, "get_all_orgs", return_value=[]))
+        self.user = {"login": "alice", "is_admin": False}
+        self.enterContext(patch("backend.app.routers.cost_center_owner.require_user", side_effect=lambda request: self.user))
+        app = FastAPI()
+        app.include_router(routes.router, prefix="/api")
+        self.client = TestClient(app)
+        self.write = {"org": "acme", "login": "BOB", "amount": 50, "prevent_further_usage": True}
+
+    def enable(self, enabled=True):
+        org_owners.set_org_enabled("Acme", enabled, "admin")
+
+    def test_enabling_is_admin_only_and_requires_org_budget(self):
+        params = {"org": "acme", "enabled": True}
+        self.assertEqual(self.client.put("/api/data/org-owner-setting", json=params).status_code, 403)
+        self.user["is_admin"] = True
+        self.api.get_all_budgets_paginated.return_value = [org_budget(org="other"), org_budget(budget_scope="enterprise")]
+        response = self.client.put("/api/data/org-owner-setting", json=params)
+        self.assertEqual(response.json()["detail"]["code"], "org_budget_missing")
+        self.assertFalse(org_owners.org_enabled("Acme"))
+        self.api.get_all_budgets_paginated.side_effect = RuntimeError("unavailable")
+        self.assertEqual(self.client.put("/api/data/org-owner-setting", json=params).json()["detail"]["code"], "org_budget_unknown")
+        self.api.get_all_budgets_paginated.side_effect = None
+        self.api.get_all_budgets_paginated.return_value = [org_budget()]
+        self.assertTrue(self.client.put("/api/data/org-owner-setting", json=params).json()["enabled"])
+        self.api.get_all_budgets_paginated.return_value = []
+        self.assertFalse(self.client.put("/api/data/org-owner-setting", json={**params, "enabled": False}).json()["enabled"])
+
+    def test_org_without_enterprise_cannot_be_enabled(self):
+        self.user["is_admin"] = True
+        self.snapshots["Acme"]["enterprise"] = None
+        response = self.client.put("/api/data/org-owner-setting", json={"org": "Acme", "enabled": True})
+        self.assertEqual(response.json()["detail"]["code"], "org_no_enterprise")
+
+    def test_owner_role_needs_enablement_and_cached_admin(self):
+        self.assertEqual(self.client.get("/api/me/owned-orgs").json()["orgs"], [])
+        self.enable()
+        self.assertEqual(self.client.get("/api/me/owned-orgs").json()["orgs"], [{"org": "Acme", "enterprise": "ent"}])
+        self.user = {"login": "bob", "is_admin": False}
+        self.assertEqual(self.client.get("/api/me/owned-orgs").json()["orgs"], [])
+        self.assertEqual(self.client.get("/api/me/owned-org?org=Acme").status_code, 403)
+
+    def test_dashboard_is_scoped_to_org_and_read_only_without_org_budget(self):
+        self.enable()
+        data = self.client.get("/api/me/owned-org?org=acme").json()
+        self.assertEqual(data["ai_usage"]["kpi"]["total_requests"], 10)
+        self.assertEqual(data["usage_scope"], "billed")
+        members_view = self.client.get("/api/me/owned-org?org=acme&scope=members").json()
+        self.assertEqual(members_view["usage_scope"], "members")
+        self.assertEqual(members_view["ai_usage"]["kpi"]["total_requests"], 1009)
+        self.assertEqual(data["max_member_budget"], 100)
+        self.assertIsNone(data["budget_read_only_reason"])
+        self.assertEqual([entry["login"] for entry in data["user_budgets"]], ["Alice", "bob"])
+        self.api.get_all_budgets_paginated.return_value = []
+        data = self.client.get("/api/me/owned-org?org=acme").json()
+        self.assertEqual(data["budget_read_only_reason"], "org_budget_missing")
+        self.assertFalse(data["user_budgets"][0]["can_edit"])
+
+    def test_budget_write_creates_enterprise_user_budget(self):
+        self.enable()
+        response = self.client.put("/api/me/owned-org/user-budget", json=self.write)
+        self.assertEqual(response.status_code, 200)
+        fields = self.api.create_budget.call_args.kwargs
+        self.assertEqual((fields["entity_type"], fields["entity_name"]), ("enterprise", "ent"))
+        self.assertEqual(fields["budget_data"]["user"], "bob")
+        self.assertEqual(fields["budget_data"]["budget_scope"], "user")
+
+    def test_budget_limit_is_a_global_switch(self):
+        self.enable()
+        over = {**self.write, "amount": 150}
+        response = self.client.put("/api/me/owned-org/user-budget", json=over)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["detail"], {"code": "exceeds_org_budget", "limit": 100})
+        self.api.create_budget.assert_not_called()
+        self.user["is_admin"] = True
+        self.assertFalse(self.client.put("/api/data/org-owner-budget-limit", json={"enabled": False}).json()["limit_to_org_budget"])
+        self.user["is_admin"] = False
+        self.assertEqual(self.client.put("/api/me/owned-org/user-budget", json=over).status_code, 200)
+
+    def test_live_checks_deny_writes(self):
+        self.enable()
+        self.api.get_all_budgets_paginated.return_value = []
+        self.assertEqual(self.client.put("/api/me/owned-org/user-budget", json=self.write).json()["detail"]["code"], "org_budget_missing")
+        self.api.get_all_budgets_paginated.return_value = [org_budget()]
+        self.api.get_org_membership.side_effect = lambda org, login: None if login == "bob" else {"role": "admin", "state": "active"}
+        self.assertEqual(self.client.put("/api/me/owned-org/user-budget", json=self.write).json()["detail"]["code"], "org_member_only")
+        self.api.get_org_membership.side_effect = lambda org, login: {"role": "member", "state": "active"}
+        self.assertEqual(self.client.put("/api/me/owned-org/user-budget", json=self.write).json()["detail"]["code"], "org_owner_only")
+        self.api.get_org_membership.side_effect = RuntimeError("unavailable")
+        self.assertEqual(self.client.put("/api/me/owned-org/user-budget", json=self.write).json()["detail"]["code"], "membership_unverified")
+        self.enable(False)
+        self.assertEqual(self.client.put("/api/me/owned-org/user-budget", json=self.write).status_code, 403)
+        self.api.create_budget.assert_not_called()
+
+
+class OrgOwnerSyncTests(unittest.IsolatedAsyncioTestCase):
+    async def test_sync_maps_enterprise_and_keeps_snapshot_on_failure(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        api = MagicMock()
+        api.get_enterprise_orgs = AsyncMock(return_value=[{"login": "Acme"}])
+        api.get_org_admins = AsyncMock(return_value=[{"login": "alice", "avatar_url": "a"}])
+        api.get_org_members = AsyncMock(return_value=[{"login": "alice"}, {"login": "bob"}])
+        api.consume_failure.return_value = None
+        manager = MagicMock()
+        manager.get_all_orgs.return_value = [{"login": "Acme", "pat_id": "p2"}, {"login": "Solo", "pat_id": "p3"}]
+        manager.get_all_enterprises.return_value = [{"slug": "ent", "pat_id": "p1"}]
+        manager.get_api_for_enterprise.return_value = api
+        manager.get_api_for_org.return_value = api
+        collector = DataCollector(data_dir=Path(directory), api_manager=manager)
+        await collector._sync_org_owners()
+        self.assertEqual(collector.load_latest("org_owners", "Acme")["enterprise"], "ent")
+        self.assertEqual(len(collector.load_latest("org_owners", "Acme")["members"]), 2)
+        self.assertIsNone(collector.load_latest("org_owners", "Solo")["enterprise"])
+        api.get_org_admins.side_effect = RuntimeError("forbidden")
+        summary = await collector._sync_org_owners()
+        self.assertEqual(len(summary["errors"]), 2)
+        self.assertEqual(collector.load_latest("org_owners", "Acme")["admins"][0]["login"], "alice")
+
+    async def test_soft_failures_keep_members_and_enterprise(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        failures = []
+        api = MagicMock()
+        api.get_enterprise_orgs = AsyncMock(return_value=[{"login": "Acme"}])
+        api.get_org_admins = AsyncMock(return_value=[{"login": "alice"}])
+        api.get_org_members = AsyncMock(return_value=[{"login": "alice"}, {"login": "bob"}])
+        api.consume_failure.side_effect = lambda: failures.pop() if failures else None
+        manager = MagicMock()
+        manager.get_all_orgs.return_value = [{"login": "Acme", "pat_id": "p2"}]
+        manager.get_all_enterprises.return_value = [{"slug": "ent", "pat_id": "p1"}]
+        manager.get_api_for_enterprise.return_value = api
+        manager.get_api_for_org.return_value = api
+        collector = DataCollector(data_dir=Path(directory), api_manager=manager)
+        await collector._sync_org_owners()
+
+        async def members_fail(org):
+            failures.append({"status": 403})
+            return []
+        api.get_org_members.side_effect = members_fail
+        summary = await collector._sync_org_owners()
+        self.assertEqual(summary["errors"], ["org_owners/Acme: members unavailable"])
+        self.assertEqual(len(collector.load_latest("org_owners", "Acme")["members"]), 2)
+
+        async def enterprise_orgs_fail(slug):
+            failures.append({"status": 403})
+            return []
+        api.get_org_members.side_effect = None
+        api.get_enterprise_orgs.side_effect = enterprise_orgs_fail
+        await collector._sync_org_owners()
+        self.assertEqual(collector.load_latest("org_owners", "Acme")["enterprise"], "ent")

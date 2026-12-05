@@ -1,0 +1,611 @@
+package app
+
+// Organization owners: admin enablement and owner-scoped org views and budgets
+// (Python services/org_owners.py and routers/org_owner.py).
+
+import (
+	"context"
+	"math"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+
+	"github.com/satomic/octofinance/backend-go/internal/jx"
+)
+
+func init() { registerRoutes(registerOrgOwnerRoutes) }
+
+func registerOrgOwnerRoutes(r *Router) {
+	r.Handle("GET /api/data/org-owners", orgoList)
+	r.Handle("PUT /api/data/org-owner-setting", orgoUpdateSetting)
+	r.Handle("PUT /api/data/org-owner-budget-limit", orgoUpdateLimit)
+	r.Handle("GET /api/me/owned-orgs", orgoMyOrgs)
+	r.Handle("GET /api/me/owned-org", orgoDashboard)
+	r.Handle("PUT /api/me/owned-org/user-budget", orgoSaveUserBudget)
+}
+
+// ---------------------------------------------------------------------------
+// Settings (data/org_owner_settings.json):
+// {"limit_to_org_budget": bool, "orgs": {org_lower: {enabled, updated_by, updated_at}}}
+// ---------------------------------------------------------------------------
+
+const ScopeOrganization = "organization"
+
+var orgOwnerSettingsMu sync.Mutex
+
+func orgOwnerSettingsFile() string { return dataPath("org_owner_settings.json") }
+
+// LoadOrgOwnerSettings returns the settings with defaults applied.
+func LoadOrgOwnerSettings() jx.M {
+	m := jx.Map(jx.ReadJSONOr(orgOwnerSettingsFile(), jx.M{}))
+	if m == nil {
+		m = jx.M{}
+	}
+	orgs := jx.Map(m["orgs"])
+	if orgs == nil {
+		orgs = jx.M{}
+	}
+	return jx.M{"limit_to_org_budget": m["limit_to_org_budget"] != false, "orgs": orgs}
+}
+
+func updateOrgOwnerSettings(change func(jx.M)) jx.M {
+	orgOwnerSettingsMu.Lock()
+	defer orgOwnerSettingsMu.Unlock()
+	var settings jx.M
+	withFlock(strings.TrimSuffix(orgOwnerSettingsFile(), ".json")+".lock", func() {
+		settings = LoadOrgOwnerSettings()
+		change(settings)
+		_ = os.MkdirAll(filepath.Dir(orgOwnerSettingsFile()), 0o755)
+		_ = jx.WriteJSON(orgOwnerSettingsFile(), settings)
+	})
+	return settings
+}
+
+// SetOrgOwnerEnabled lets (or stops) an org's owners act as owners.
+func SetOrgOwnerEnabled(org string, enabled bool, actor string) jx.M {
+	return updateOrgOwnerSettings(func(s jx.M) {
+		jx.Map(s["orgs"])[strings.ToLower(org)] = jx.M{"enabled": enabled, "updated_by": actor, "updated_at": jx.NowISO()}
+	})
+}
+
+// SetOrgBudgetLimit toggles the global "member budget <= org budget" rule.
+func SetOrgBudgetLimit(enabled bool) jx.M {
+	return updateOrgOwnerSettings(func(s jx.M) { s["limit_to_org_budget"] = enabled })
+}
+
+// OrgSnapshot returns the synced owners/members of an org (case-insensitive).
+func OrgSnapshot(org string) jx.M {
+	if snap := Collector.LoadLatestMap("org_owners", org); snap != nil {
+		return snap
+	}
+	for name, data := range Collector.LoadAllLatest("org_owners") {
+		if strings.EqualFold(name, org) {
+			return jx.Map(data)
+		}
+	}
+	return nil
+}
+
+// OrgBudgets returns the org-scope AI credit budgets that target org.
+func OrgBudgets(budgets []jx.M, org string) []jx.M {
+	out := []jx.M{}
+	for _, b := range budgets {
+		skus := jx.GetList(b, "budget_product_skus")
+		if !jx.Truthy(skus) {
+			skus = jx.L{b["budget_product_sku"]}
+		}
+		credits := false
+		for _, s := range skus {
+			if s == AICreditsSKU {
+				credits = true
+			}
+		}
+		if b["budget_scope"] == ScopeOrganization && credits && strings.EqualFold(jx.Str(b["budget_entity_name"]), org) {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
+// OrgBudgetLimit is the tightest org budget amount (nil when none is numeric).
+func OrgBudgetLimit(budgets []jx.M) any {
+	var limit any
+	for _, b := range budgets {
+		amount, ok := jx.FloatOK(b["budget_amount"])
+		if !ok {
+			continue
+		}
+		if limit == nil || amount < limit.(float64) {
+			limit = amount
+		}
+	}
+	return limit
+}
+
+func orgIsCachedAdmin(snap jx.M, login string) bool {
+	for _, a := range jx.GetMaps(snap, "admins") {
+		if strings.EqualFold(jx.Str(a["login"]), login) {
+			return true
+		}
+	}
+	return false
+}
+
+// OwnedOrgs lists enabled orgs (inside an enterprise) where login is a synced org owner.
+func OwnedOrgs(login string) []jx.M {
+	enabled := jx.StrSet{}
+	for org, entry := range jx.GetMap(LoadOrgOwnerSettings(), "orgs") {
+		if jx.Map(entry)["enabled"] == true {
+			enabled.Add(org)
+		}
+	}
+	result := []jx.M{}
+	for name, data := range Collector.LoadAllLatest("org_owners") {
+		snap := jx.Map(data)
+		org := jx.Str(snap["org"])
+		if org == "" {
+			org = name
+		}
+		enterprise := jx.Str(snap["enterprise"])
+		if !enabled.Has(strings.ToLower(org)) || enterprise == "" || !orgIsCachedAdmin(snap, login) {
+			continue
+		}
+		result = append(result, jx.M{"org": org, "enterprise": enterprise})
+	}
+	sort.SliceStable(result, func(i, j int) bool {
+		return strings.ToLower(jx.Str(result[i]["org"])) < strings.ToLower(jx.Str(result[j]["org"]))
+	})
+	return result
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+func orgoCode(status int, code string, extra ...any) *ccoHTTPError {
+	detail := jx.M{"code": code}
+	for i := 0; i+1 < len(extra); i += 2 {
+		detail[extra[i].(string)] = extra[i+1]
+	}
+	return &ccoHTTPError{status, detail}
+}
+
+func orgoLiveBudgets(ctx context.Context, enterprise string) ([]jx.M, *ccoHTTPError) {
+	api := APIs.APIForEnterprise(enterprise)
+	if api == nil {
+		return nil, orgoCode(503, "budgets_unavailable")
+	}
+	budgets, err := api.GetAllBudgetsPaginated(ctx, "enterprise", enterprise, "", true)
+	if err != nil {
+		return nil, orgoCode(502, "budgets_unavailable")
+	}
+	return budgets, nil
+}
+
+func orgoNormalize(budgets []jx.M, enterprise string) []jx.M {
+	out := []jx.M{}
+	for _, b := range budgets {
+		out = append(out, NormalizeBudget(b, "enterprise", enterprise))
+	}
+	return out
+}
+
+func orgoListOf(snap jx.M, key string) []jx.M {
+	list := jx.GetMaps(snap, key)
+	if list == nil {
+		list = []jx.M{}
+	}
+	return list
+}
+
+func orgoEntry(org string, snap jx.M, settings jx.M) jx.M {
+	var enterprise any
+	budgets := []jx.M{}
+	if ent := jx.Str(snap["enterprise"]); snap != nil && ent != "" {
+		enterprise = ent
+		budgets = OrgBudgets(CachedBudgets(ent), org)
+	}
+	entry := jx.GetMap(jx.GetMap(settings, "orgs"), strings.ToLower(org))
+	var syncedAt any
+	if snap != nil {
+		syncedAt = snap["synced_at"]
+	}
+	return jx.M{
+		"org":          org,
+		"enterprise":   enterprise,
+		"synced":       snap != nil,
+		"synced_at":    syncedAt,
+		"owners":       orgoListOf(snap, "admins"),
+		"member_count": len(jx.GetMaps(snap, "members")),
+		"enabled":      entry["enabled"] == true,
+		"updated_by":   entry["updated_by"],
+		"updated_at":   entry["updated_at"],
+		"org_budgets":  orgoNormalize(budgets, jx.Str(enterprise)),
+	}
+}
+
+func orgoRequireOwner(c *Ctx, org string) (jx.M, jx.M, *ccoHTTPError) {
+	user, herr := ccoCurrentUser(c, false)
+	if herr != nil {
+		return nil, nil, herr
+	}
+	for _, entry := range OwnedOrgs(jx.Str(user["login"])) {
+		if strings.EqualFold(jx.Str(entry["org"]), org) {
+			return user, entry, nil
+		}
+	}
+	return nil, nil, &ccoHTTPError{403, "You are not an enabled owner of this organization"}
+}
+
+// orgoVerifyBudgetWrite checks the owner role and target membership live on GitHub.
+func orgoVerifyBudgetWrite(c *Ctx, org, login string) (jx.M, jx.M, *ccoHTTPError) {
+	user, entry, herr := orgoRequireOwner(c, org)
+	if herr != nil {
+		return nil, nil, herr
+	}
+	ctx := c.R.Context()
+	name := jx.Str(entry["org"])
+	api := APIs.APIForOrg(name)
+	if api == nil {
+		return nil, nil, orgoCode(503, "membership_unverified")
+	}
+	own, err := api.GetOrgMembership(ctx, name, jx.Str(user["login"]))
+	if err != nil {
+		return nil, nil, orgoCode(503, "membership_unverified")
+	}
+	target, err := api.GetOrgMembership(ctx, name, login)
+	if err != nil {
+		return nil, nil, orgoCode(503, "membership_unverified")
+	}
+	if own == nil || own["role"] != "admin" || own["state"] != "active" {
+		return nil, nil, orgoCode(403, "org_owner_only")
+	}
+	if target == nil || target["state"] != "active" {
+		return nil, nil, orgoCode(403, "org_member_only")
+	}
+	return user, entry, nil
+}
+
+// orgoScopedRecords keeps records billed to org, or, given members, every record of those users.
+func orgoScopedRecords(records []CSVRecord, enterprise, org, start, end string, members jx.StrSet) []CSVRecord {
+	result := []CSVRecord{}
+	for _, r := range records {
+		if members != nil {
+			if !members.Has(strings.ToLower(r["username"])) {
+				continue
+			}
+		} else if !strings.EqualFold(r["organization"], org) {
+			continue
+		}
+		recEnt := r["enterprise"]
+		if recEnt == "" {
+			recEnt = r["enterprise_slug"]
+		}
+		if recEnt != "" && !strings.EqualFold(recEnt, enterprise) {
+			continue
+		}
+		day := r["date"]
+		if (start != "" && day < start) || (end != "" && day > end) {
+			continue
+		}
+		rec := make(CSVRecord, len(r))
+		for k, v := range r {
+			rec[k] = v
+		}
+		rec["username"] = strings.ToLower(r["username"])
+		result = append(result, rec)
+	}
+	return result
+}
+
+// ---------------------------------------------------------------------------
+// Administrator endpoints
+// ---------------------------------------------------------------------------
+
+func orgoList(c *Ctx) any {
+	if _, herr := ccoCurrentUser(c, true); herr != nil {
+		return herr.resp()
+	}
+	settings := LoadOrgOwnerSettings()
+	type item struct {
+		org  string
+		snap jx.M
+	}
+	byKey := map[string]item{}
+	for name, data := range Collector.LoadAllLatest("org_owners") {
+		snap := jx.Map(data)
+		org := jx.Str(snap["org"])
+		if org == "" {
+			org = name
+		}
+		byKey[strings.ToLower(org)] = item{org, snap}
+	}
+	for _, o := range APIs.AllOrgs() {
+		login := jx.Str(o["login"])
+		if _, ok := byKey[strings.ToLower(login)]; !ok {
+			byKey[strings.ToLower(login)] = item{login, nil}
+		}
+	}
+	orgs := []jx.M{}
+	for _, it := range byKey {
+		orgs = append(orgs, orgoEntry(it.org, it.snap, settings))
+	}
+	sort.SliceStable(orgs, func(i, j int) bool {
+		return strings.ToLower(jx.Str(orgs[i]["org"])) < strings.ToLower(jx.Str(orgs[j]["org"]))
+	})
+	return jx.M{"limit_to_org_budget": settings["limit_to_org_budget"], "orgs": orgs}
+}
+
+func orgoUpdateSetting(c *Ctx) any {
+	body, keys, resp := ccoBody(c)
+	if resp != nil {
+		return resp
+	}
+	v := &ccoValidator{body: body}
+	rawOrg := v.str("org", nil)
+	if s, ok := body["org"].(string); ok && len([]rune(s)) < 1 {
+		v.add(jx.M{"type": "string_too_short", "loc": jx.L{"body", "org"},
+			"msg": "String should have at least 1 character", "input": s, "ctx": jx.M{"min_length": 1}})
+	}
+	enabled := v.boolean("enabled", nil)
+	v.forbidExtra(keys, "org", "enabled")
+	if r := v.result(); r != nil {
+		return r
+	}
+	user, herr := ccoCurrentUser(c, true)
+	if herr != nil {
+		return herr.resp()
+	}
+	snap := OrgSnapshot(rawOrg)
+	if snap == nil {
+		return orgoCode(404, "org_not_synced").resp()
+	}
+	org := jx.Str(snap["org"])
+	if org == "" {
+		org = rawOrg
+	}
+	if enabled {
+		enterprise := jx.Str(snap["enterprise"])
+		if enterprise == "" {
+			return orgoCode(400, "org_no_enterprise").resp()
+		}
+		budgets, herr := orgoLiveBudgets(c.R.Context(), enterprise)
+		if herr != nil {
+			return orgoCode(503, "org_budget_unknown").resp()
+		}
+		if len(OrgBudgets(budgets, org)) == 0 {
+			return orgoCode(400, "org_budget_missing").resp()
+		}
+	}
+	actor := jx.Str(user["login"])
+	settings := SetOrgOwnerEnabled(org, enabled, actor)
+	AppendAuditLog(jx.M{
+		"timestamp": jx.NowISO(), "action": "set_org_owner_budget_access",
+		"actor": actor, "org": org, "enabled": enabled,
+	})
+	return orgoEntry(org, snap, settings)
+}
+
+func orgoUpdateLimit(c *Ctx) any {
+	body, keys, resp := ccoBody(c)
+	if resp != nil {
+		return resp
+	}
+	v := &ccoValidator{body: body}
+	enabled := v.boolean("enabled", nil)
+	v.forbidExtra(keys, "enabled")
+	if r := v.result(); r != nil {
+		return r
+	}
+	user, herr := ccoCurrentUser(c, true)
+	if herr != nil {
+		return herr.resp()
+	}
+	settings := SetOrgBudgetLimit(enabled)
+	AppendAuditLog(jx.M{
+		"timestamp": jx.NowISO(), "action": "set_org_owner_budget_limit",
+		"actor": jx.Str(user["login"]), "enabled": enabled,
+	})
+	return jx.M{"limit_to_org_budget": settings["limit_to_org_budget"]}
+}
+
+// ---------------------------------------------------------------------------
+// Org owner endpoints
+// ---------------------------------------------------------------------------
+
+func orgoMyOrgs(c *Ctx) any {
+	user, herr := ccoCurrentUser(c, false)
+	if herr != nil {
+		return herr.resp()
+	}
+	return jx.M{"orgs": OwnedOrgs(jx.Str(user["login"]))}
+}
+
+func orgoDashboard(c *Ctx) any {
+	q := &ccoQuery{c: c}
+	rawOrg := q.required("org")
+	period := c.Query("period", "all")
+	usageScope := "billed"
+	if c.Query("scope", "billed") == "members" {
+		usageScope = "members"
+	}
+	if r := q.result(); r != nil {
+		return r
+	}
+	_, entry, herr := orgoRequireOwner(c, rawOrg)
+	if herr != nil {
+		return herr.resp()
+	}
+	org, enterprise := jx.Str(entry["org"]), jx.Str(entry["enterprise"])
+	snap := OrgSnapshot(org)
+	settings := LoadOrgOwnerSettings()
+	mode, start, end := ResolvePeriod(period, "", "")
+	var memberLogins jx.StrSet
+	if usageScope == "members" {
+		memberLogins = jx.StrSet{}
+		for _, m := range jx.GetMaps(snap, "members") {
+			if login := jx.Str(m["login"]); login != "" {
+				memberLogins.Add(strings.ToLower(login))
+			}
+		}
+	}
+	budgetStatus := "live"
+	var checkedAt any
+	budgets, berr := orgoLiveBudgets(c.R.Context(), enterprise)
+	if berr != nil {
+		budgets = CachedBudgets(enterprise)
+		budgetStatus = "unavailable"
+	} else {
+		checkedAt = jx.NowISO()
+	}
+	matched := OrgBudgets(budgets, org)
+	var limit any
+	if settings["limit_to_org_budget"] == true {
+		limit = OrgBudgetLimit(matched)
+	}
+	var readOnly any
+	switch {
+	case budgetStatus != "live":
+		readOnly = "budgets_unavailable"
+	case len(matched) == 0:
+		readOnly = "org_budget_missing"
+	}
+	userBudgets := []jx.M{}
+	seen := jx.StrSet{}
+	for _, member := range jx.GetMaps(snap, "members") {
+		login := jx.Str(member["login"])
+		if login == "" || seen.Has(strings.ToLower(login)) {
+			continue
+		}
+		seen.Add(strings.ToLower(login))
+		matches := ccoIndividualCreditBudgets(budgets, login)
+		userBudgets = append(userBudgets, jx.M{
+			"login":    login,
+			"budgets":  orgoNormalize(matches, enterprise),
+			"can_edit": readOnly == nil && len(matches) <= 1,
+		})
+	}
+	if _, _, herr := orgoRequireOwner(c, org); herr != nil {
+		return herr.resp()
+	}
+	members := orgoListOf(snap, "members")
+	return jx.M{
+		"org":                     org,
+		"enterprise":              enterprise,
+		"owners":                  orgoListOf(snap, "admins"),
+		"members":                 members,
+		"member_count":            len(members),
+		"synced_at":               snap["synced_at"],
+		"period":                  jx.M{"mode": mode, "start": start, "end": end},
+		"usage_scope":             usageScope,
+		"ai_usage":                BuildAIUsageSection(orgoScopedRecords(LoadAllCSVRecords(CSVTypeAI), enterprise, org, start, end, memberLogins)),
+		"usage":                   BuildUsageSection(orgoScopedRecords(LoadAllCSVRecords(CSVTypeUsage), enterprise, org, start, end, memberLogins)),
+		"org_budgets":             orgoNormalize(matched, enterprise),
+		"limit_to_org_budget":     settings["limit_to_org_budget"],
+		"max_member_budget":       limit,
+		"budget_status":           budgetStatus,
+		"budget_checked_at":       checkedAt,
+		"budget_read_only_reason": readOnly,
+		"user_budgets":            userBudgets,
+	}
+}
+
+func orgoSaveUserBudget(c *Ctx) any {
+	body, keys, resp := ccoBody(c)
+	if resp != nil {
+		return resp
+	}
+	v := &ccoValidator{body: body}
+	rawOrg := v.str("org", nil)
+	rawLogin := v.str("login", nil)
+	for _, name := range []string{"org", "login"} {
+		if s, ok := body[name].(string); ok && len([]rune(s)) < 1 {
+			v.add(jx.M{"type": "string_too_short", "loc": jx.L{"body", name},
+				"msg": "String should have at least 1 character", "input": s, "ctx": jx.M{"min_length": 1}})
+		}
+	}
+	amount, amountOK := v.number("amount")
+	if amountOK {
+		switch {
+		case math.IsNaN(amount) || math.IsInf(amount, 0):
+			v.add(jx.M{"type": "finite_number", "loc": jx.L{"body", "amount"}, "msg": "Input should be a finite number", "input": body["amount"]})
+		case !ccoMultipleOf(amount, 0.01):
+			v.add(jx.M{"type": "multiple_of", "loc": jx.L{"body", "amount"}, "msg": "Input should be a multiple of 0.01",
+				"input": body["amount"], "ctx": jx.M{"multiple_of": 0.01}})
+		case !(amount > 0):
+			v.add(jx.M{"type": "greater_than", "loc": jx.L{"body", "amount"}, "msg": "Input should be greater than 0",
+				"input": body["amount"], "ctx": jx.M{"gt": 0.0}})
+		}
+	}
+	prevent := v.boolean("prevent_further_usage", ccoBoolPtr(true))
+	v.forbidExtra(keys, "org", "login", "amount", "prevent_further_usage")
+	if r := v.result(); r != nil {
+		return r
+	}
+	ctx := c.R.Context()
+	login := strings.ToLower(strings.TrimSpace(rawLogin))
+	user, entry, herr := orgoVerifyBudgetWrite(c, rawOrg, login)
+	if herr != nil {
+		return herr.resp()
+	}
+	org, enterprise := jx.Str(entry["org"]), jx.Str(entry["enterprise"])
+	budgets, herr := orgoLiveBudgets(ctx, enterprise)
+	if herr != nil {
+		return herr.resp()
+	}
+	matched := OrgBudgets(budgets, org)
+	if len(matched) == 0 {
+		return orgoCode(403, "org_budget_missing").resp()
+	}
+	if LoadOrgOwnerSettings()["limit_to_org_budget"] == true {
+		limit := OrgBudgetLimit(matched)
+		if limit == nil || amount > limit.(float64) {
+			return orgoCode(400, "exceeds_org_budget", "limit", limit).resp()
+		}
+	}
+	matches := ccoIndividualCreditBudgets(budgets, login)
+	if len(matches) > 1 || (len(matches) == 1 && !jx.Truthy(matches[0]["id"])) {
+		return orgoCode(409, "budget_ambiguous").resp()
+	}
+	if _, _, herr := orgoRequireOwner(c, org); herr != nil {
+		return herr.resp()
+	}
+	api := APIs.APIForEnterprise(enterprise)
+	if api == nil {
+		return orgoCode(503, "budgets_unavailable").resp()
+	}
+	fields := jx.M{"budget_amount": amount, "prevent_further_usage": prevent}
+	var result jx.M
+	if len(matches) > 0 {
+		result = api.UpdateBudget(ctx, "enterprise", enterprise, jx.Str(matches[0]["id"]), fields)
+	} else {
+		result = api.CreateBudget(ctx, "enterprise", enterprise, jx.Merge(fields, jx.M{
+			"budget_type": BudgetType, "budget_product_sku": AICreditsSKU,
+			"budget_scope": ScopeUser, "budget_entity_name": login, "user": login,
+			"consumed_amount": 0, "budget_alerting": jx.M{"will_alert": false, "alert_recipients": jx.L{}},
+		}))
+	}
+	if result == nil || jx.Truthy(result["error"]) {
+		return orgoCode(502, "budget_write_failed").resp()
+	}
+	action := "created"
+	var budgetID any
+	if len(matches) > 0 {
+		action = "updated"
+		budgetID = matches[0]["id"]
+	} else {
+		src := result
+		if b := result["budget"]; jx.Truthy(b) {
+			src = jx.Map(b)
+		}
+		budgetID = jx.Get(src, "id")
+	}
+	AppendAuditLog(jx.M{
+		"timestamp": jx.NowISO(), "action": "org_owner_set_individual_budget",
+		"actor": jx.Str(user["login"]), "org": org, "enterprise": enterprise, "login": login,
+		"amount": amount, "prevent_further_usage": prevent, "result": action, "budget_id": budgetID,
+	})
+	return jx.M{"ok": true, "status": action}
+}

@@ -97,6 +97,13 @@ func BuildUserRoster() []jx.M {
 			}
 		}
 	})
+	each("org_owners", func(s jx.M) {
+		for _, key := range []string{"admins", "members"} {
+			for _, p := range jx.GetMaps(s, key) {
+				add(p["login"], "")
+			}
+		}
+	})
 	for _, t := range []string{CSVTypeAI, CSVTypeUsage} {
 		for _, login := range csvUsernames(t) {
 			add(login, "")
@@ -119,6 +126,10 @@ func BuildUserRoster() []jx.M {
 				add(jx.Map(grants[login])["granted_by"], "")
 			}
 		}
+	}
+	orgSettings := jx.GetMap(LoadOrgOwnerSettings(), "orgs")
+	for _, org := range jx.SortedKeys(orgSettings) {
+		add(jx.Map(orgSettings[org])["updated_by"], "")
 	}
 	for _, pat := range Pats.GetAll() {
 		add(pat["user_login"], "")

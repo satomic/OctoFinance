@@ -473,6 +473,43 @@ func (c *Client) GetOrgMembers(ctx context.Context, org string) []jx.M {
 	return c.paginateSoft(ctx, "org_members "+org, "/orgs/"+org+"/members")
 }
 
+// GetOrgAdmins lists organization owners (GET /orgs/{org}/members?role=admin).
+// Any failure is returned so a sync never mistakes an error for "no owners".
+func (c *Client) GetOrgAdmins(ctx context.Context, org string) ([]jx.M, error) {
+	out := []jx.M{}
+	for page := 1; ; page++ {
+		v, err := c.getJSON(ctx, "/orgs/"+org+"/members", pageQuery(page, "role", "admin"), nil)
+		if err != nil {
+			return nil, err
+		}
+		batch := jx.Maps(v)
+		out = append(out, batch...)
+		if len(batch) < 100 {
+			return out, nil
+		}
+	}
+}
+
+// GetOrgMembership returns a user's live membership in an org (role, state)
+// via GET /orgs/{org}/memberships/{username}; nil without error means not a member.
+func (c *Client) GetOrgMembership(ctx context.Context, org, username string) (jx.M, error) {
+	r, err := c.Get(ctx, "/orgs/"+org+"/memberships/"+username, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	if r.Status == 404 {
+		return nil, nil
+	}
+	if err := RaiseForStatus(r); err != nil {
+		return nil, err
+	}
+	m := jx.Map(r.JSON())
+	if m == nil {
+		m = jx.M{}
+	}
+	return m, nil
+}
+
 // GetTeamMembers lists members of an org team.
 func (c *Client) GetTeamMembers(ctx context.Context, org, teamSlug string) []jx.M {
 	return c.paginateSoft(ctx, "team_members "+org+"/"+teamSlug, "/orgs/"+org+"/teams/"+teamSlug+"/members")

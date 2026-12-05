@@ -12,7 +12,7 @@ OctoFinance implements a strict human-in-the-loop pattern for all destructive or
 
 2. **Explicit confirmation** — recommendations are stored in the Action Panel showing affected users, organization and estimated savings. An administrator must click "Approve & Execute" or "Reject".
 
-3. **Budget changes require authorization**: regular users can only request budgets. Administrators approve these requests. A cost center owner may directly create or update a current member's individual Copilot AI credits budget only while that center's AI Credit Cap is verified as enabled on GitHub.
+3. **Budget changes require authorization**: regular users can only request budgets. Administrators approve these requests. A cost center owner may directly create or update a current member's individual Copilot AI credits budget only while that center's AI Credit Cap is verified as enabled on GitHub. An organization owner may do the same for current org members only after an administrator enables it for that org, and only while the org has an AI credits budget on GitHub.
 
 4. **Audit trail** — executed operations are logged in `data/audit_log.json`. Budget decisions carry their own append-only history in `data/budget_requests.json` (who, when, amount, comment, and the GitHub sync outcome), surfaced in the **Approval History** tab.
 
@@ -20,7 +20,7 @@ OctoFinance implements a strict human-in-the-loop pattern for all destructive or
 
 - **No PII collection** — the platform accesses GitHub profile information (username, avatar) and Copilot usage metrics available through the GitHub API. GitHub SSO requests only the `read:user user:email` scopes and stores just the login, display name, avatar URL and numeric ID in the session.
 - **Local data storage** — all data is stored locally as JSON under `data/`. Nothing is sent to third parties beyond the GitHub API and the Copilot SDK.
-- **Least-privilege visibility**: regular users see their own data. Administrators may additionally grant cost center ownership. Owner endpoints check the requested enterprise and cost center against the current authorization file on every request; ownership does not grant administrator access.
+- **Least-privilege visibility**: regular users see their own data. Administrators may additionally grant cost center ownership or enable organization owners per org. Owner endpoints check the requested enterprise and cost center against the current authorization file on every request; ownership does not grant administrator access.
 - **PAT security** — PATs live in `data/pats.json` and are masked in the UI (last 4 characters only). The OAuth client secret in `data/oauth.json` is likewise never returned in full by the API. The AI chat (Copilot CLI) token saved in Settings lives in `data/copilot_chat.json`; the admin-only `/api/chat/auth` endpoint only ever returns it masked.
 - **Session security** — httpOnly cookies with `SameSite=Lax`, automatically marked `Secure` when the request is served over HTTPS. Local passwords are hashed with PBKDF2-SHA256 (100,000 iterations) and verified in constant time.
 
@@ -100,6 +100,28 @@ synced enterprises. Ambiguous rows are hidden. The current credit pool is read
 from GitHub separately from historical consumption; a failed live read is labeled
 as cached, and missing amounts are not displayed as zero. Refreshing the view
 does not pull a new billing CSV.
+
+### Organization Owners
+
+Organization owners (GitHub `admin` role) and members are read from GitHub on
+every Sync Data into `data/org_owners/{org}_latest.json`; a failed owner lookup
+keeps the previous snapshot. They have no access by default. In the Org Owners
+dashboard an administrator turns on owner budget access per organization; the
+choice is stored in `data/org_owner_settings.json` and audited. Enabling is
+refused unless the org belongs to an enterprise and GitHub currently reports an
+organization-scope AI credits budget for it. The same file holds the global rule,
+on by default, that a member's individual budget cannot exceed the organization
+budget (the smallest one when several apply).
+
+The org owner view shows the organization budget, billing records attributed to
+that organization, and member individual budgets. Every budget write checks, on
+GitHub, that the signed-in user is still an active org `admin`, that the target
+user is an active org member, and that the org budget still exists and is not
+exceeded when the limit is on; it then rechecks the local enablement. The client
+cannot supply a budget ID, scope, product or enterprise. Individual budgets are
+enterprise-wide, so an org owner, a cost center owner and an administrator may
+all change the same member's budget; the latest write applies and each write is
+audited. Disabling an org removes the role on the next request.
 
 ### Deployment Notes
 

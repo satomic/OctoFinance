@@ -425,6 +425,59 @@ export interface OwnedCostCenter {
   name: string;
 }
 
+export interface OwnedOrg {
+  org: string;
+  enterprise: string;
+}
+
+export interface OwnerUserBudget {
+  login: string;
+  can_edit: boolean;
+  budgets: { id: string; amount: number; consumed_amount: number | null; remaining_amount: number | null; prevent_further_usage: boolean }[];
+}
+
+export interface OwnerOrgBudget {
+  id: string;
+  amount: number;
+  consumed_amount: number | null;
+  remaining_amount: number | null;
+  usage_pct: number | null;
+  prevent_further_usage: boolean;
+}
+
+export interface OrgOwnerDashboardData {
+  org: string;
+  enterprise: string;
+  owners: { login: string; avatar_url?: string }[];
+  members: { login: string; avatar_url?: string }[];
+  member_count: number;
+  synced_at: string | null;
+  period: { mode: string; start: string; end: string };
+  usage_scope: "billed" | "members";
+  ai_usage: OwnerDashboardData["ai_usage"];
+  usage: OwnerDashboardData["usage"];
+  org_budgets: OwnerOrgBudget[];
+  limit_to_org_budget: boolean;
+  max_member_budget: number | null;
+  budget_status: "live" | "unavailable";
+  budget_checked_at: string | null;
+  budget_read_only_reason: "budgets_unavailable" | "org_budget_missing" | null;
+  user_budgets: OwnerUserBudget[];
+}
+
+export interface OrgOwnerAdminEntry {
+  org: string;
+  enterprise: string | null;
+  synced: boolean;
+  synced_at: string | null;
+  owners: { login: string; avatar_url?: string }[];
+  member_count: number;
+  enabled: boolean;
+  updated_by: string | null;
+  updated_at: string | null;
+  org_budgets: OwnerOrgBudget[];
+}
+
 export interface OwnerDashboardData {
   enterprise: string;
   cost_center: CostCenter;
@@ -436,11 +489,7 @@ export interface OwnerDashboardData {
   cap_verified: boolean;
   budget_status: "live" | "unavailable";
   budget_read_only_reason: "cap_off" | "cap_unknown" | "budgets_unavailable" | null;
-  user_budgets: {
-    login: string;
-    can_edit: boolean;
-    budgets: { id: string; amount: number; consumed_amount: number | null; remaining_amount: number | null; prevent_further_usage: boolean }[];
-  }[];
+  user_budgets: OwnerUserBudget[];
   ai_usage: {
     has_data: boolean;
     date_range?: { start: string; end: string };

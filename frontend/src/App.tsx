@@ -36,6 +36,7 @@ const DASHBOARD_TAB_NAMES = {
   entteams: "Enterprise Teams",
   budgets: "Budgets",
   requests: "Requests",
+  orgowners: "Org Owners",
 } as const;
 type DashboardTab = keyof typeof DASHBOARD_TAB_NAMES;
 const SIDEBAR_PANELS = ["overview", "organizations", "sessions", "actions"];

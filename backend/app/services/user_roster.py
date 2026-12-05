@@ -15,6 +15,7 @@ from ..services.csv_store import CSV_TYPE_AI, CSV_TYPE_USAGE, load_all_csv_recor
 from ..services.data_collector import data_collector
 from ..services.pat_manager import pat_manager
 from .cost_center_owners import load_owners
+from .org_owners import load_settings as load_org_owner_settings
 
 
 def _from_dict_of_snapshots(category: str, collect) -> None:
@@ -68,6 +69,12 @@ def build_roster() -> list[dict]:
     _from_dict_of_snapshots("cost_centers", cost_centers)
     _from_dict_of_snapshots("budgets", budgets)
 
+    def org_owners(snapshot: dict) -> None:
+        for person in snapshot.get("admins", []) + snapshot.get("members", []):
+            add(person.get("login"))
+
+    _from_dict_of_snapshots("org_owners", org_owners)
+
     for csv_type in (CSV_TYPE_AI, CSV_TYPE_USAGE):
         for record in load_all_csv_records(csv_type):
             add(record.get("username"))
@@ -84,6 +91,9 @@ def build_roster() -> list[dict]:
             for login, grant in owners.items():
                 add(login)
                 add((grant or {}).get("granted_by"))
+
+    for entry in load_org_owner_settings()["orgs"].values():
+        add(entry.get("updated_by"))
 
     for pat in pat_manager.get_all():
         add(pat.get("user_login"))

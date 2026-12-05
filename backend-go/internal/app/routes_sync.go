@@ -78,7 +78,7 @@ func syncAll(c *Ctx) any {
 
 func syncDatasetRoute(c *Ctx) any {
 	dataset := c.Path("dataset")
-	if dataset != "cost_centers" && dataset != "budgets" && dataset != "enterprise_teams" {
+	if dataset != "cost_centers" && dataset != "budgets" && dataset != "enterprise_teams" && dataset != "org_owners" {
 		return jx.M{"status": "error", "error": "Unsupported dataset '" + dataset + "'"}
 	}
 	if Syncs.IsSyncing() {

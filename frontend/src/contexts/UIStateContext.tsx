@@ -5,7 +5,7 @@ const STORAGE_KEY = "octofinance-ui-state";
 export interface UIState {
   currentView: "chat" | "dashboard";
   periodMode: "all" | "current_month";
-  dashboardTab: "metrics" | "routing" | "ai" | "usage" | "costcenter" | "unassigned" | "budgets" | "requests" | "entteams";
+  dashboardTab: "metrics" | "routing" | "ai" | "usage" | "costcenter" | "unassigned" | "budgets" | "requests" | "entteams" | "orgowners";
   consoleOpen: boolean;
   sidebarWidth: number;
   sidebarHidden: boolean;

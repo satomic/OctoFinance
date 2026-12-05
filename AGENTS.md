@@ -159,7 +159,7 @@ live data directly from GitHub API for a specific day or the latest 28-day perio
 
 | # | Tool | Type | Description |
 |---|------|------|-------------|
-| 46 | `sync_data` | Sync | Refresh the cached data exactly like the **Sync Data** button and wait for it to finish. `dataset` is `all` (optionally one `org`), `cost_centers`, `budgets` or `enterprise_teams`. Runs through the shared SyncManager, so it never overlaps another sync and its progress shows in the Console. Does not fetch billing CSVs. |
+| 46 | `sync_data` | Sync | Refresh the cached data exactly like the **Sync Data** button and wait for it to finish. `dataset` is `all` (optionally one `org`), `cost_centers`, `budgets`, `enterprise_teams` or `org_owners`. Runs through the shared SyncManager, so it never overlaps another sync and its progress shows in the Console. Does not fetch billing CSVs. |
 
 ---
 
@@ -287,6 +287,8 @@ def _build_tools_for_session(self, working_directory):
 | `backend/app/tools/*.py` | All 44 custom tools |
 | `backend/app/routers/auth.py` | Local login + GitHub OAuth SSO, role helpers |
 | `backend/app/routers/me.py` | Per-user ("me") data — a regular user's own usage/budget |
+| `backend/app/routers/org_owner.py` | Organization owners: admin enablement per org + global budget limit (`/api/data/org-owner*`), owner views and member budgets (`/api/me/owned-org*`) |
+| `backend/app/services/org_owners.py` | Org owner settings (`data/org_owner_settings.json`), org-budget matching, owned orgs from the synced `org_owners` dataset |
 | `backend/app/routers/budget_requests.py` | Budget request → approval → real GitHub budget |
 | `backend/app/routers/prompts.py` | Saved chat prompt library (`/api/prompts`) |
 | `backend/app/services/prompt_library.py` | Saved prompts storage (`data/saved_prompts.json`): per-admin, optional sharing |

@@ -7,9 +7,10 @@ import { PeriodToggle } from "./PeriodToggle";
 import { SourceCodeLink } from "./SourceCodeLink";
 import { UserMenu } from "./UserMenu";
 import { OwnerCostCenterDashboard } from "./OwnerCostCenterDashboard";
+import { OwnerOrgDashboard } from "./OwnerOrgDashboard";
 import { HelpAssistant } from "./HelpAssistant";
 import { flashAnchor, useNavigationHandler } from "../help/helpNavigation";
-import type { AuthUser, OwnedCostCenter, UpdateInfo } from "../types";
+import type { AuthUser, OwnedCostCenter, OwnedOrg, UpdateInfo } from "../types";
 
 interface Props {
   user: AuthUser;
@@ -28,20 +29,26 @@ export function UserPortal({ user, version, update, onLogout }: Props) {
   const period = ui.periodMode ?? "all";
   const [tab, setTab] = useState<"usage" | "budget">("usage");
   const [ownedCenters, setOwnedCenters] = useState<OwnedCostCenter[]>([]);
+  const [ownedOrgs, setOwnedOrgs] = useState<OwnedOrg[]>([]);
   const [selectedRole, setSelectedRole] = useState("");
   const [rolesError, setRolesError] = useState(false);
 
   useEffect(() => {
     let disposed = false;
+    const loadList = async <T,>(url: string, key: string): Promise<T[]> => {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error("Unable to load roles");
+      return (await response.json())[key];
+    };
     const loadRoles = async () => {
-      try {
-        const response = await fetch("/api/me/owned-cost-centers");
-        if (!response.ok) throw new Error("Unable to load roles");
-        const result = await response.json();
-        if (!disposed) { setOwnedCenters(result.cost_centers); setRolesError(false); }
-      } catch {
-        if (!disposed) { setOwnedCenters([]); setRolesError(true); }
-      }
+      const [centers, orgs] = await Promise.allSettled([
+        loadList<OwnedCostCenter>("/api/me/owned-cost-centers", "cost_centers"),
+        loadList<OwnedOrg>("/api/me/owned-orgs", "orgs"),
+      ]);
+      if (disposed) return;
+      setOwnedCenters(centers.status === "fulfilled" ? centers.value : []);
+      setOwnedOrgs(orgs.status === "fulfilled" ? orgs.value : []);
+      setRolesError(centers.status === "rejected" || orgs.status === "rejected");
     };
     loadRoles();
     window.addEventListener("focus", loadRoles);
@@ -49,7 +56,11 @@ export function UserPortal({ user, version, update, onLogout }: Props) {
     return () => { disposed = true; window.removeEventListener("focus", loadRoles); window.clearInterval(timer); };
   }, [user.login]);
 
-  const selectedCenter = ownedCenters.find((center) => JSON.stringify([center.enterprise, center.id]) === selectedRole);
+  const centerRole = (center: OwnedCostCenter) => JSON.stringify(["cost_center", center.enterprise, center.id]);
+  const orgRole = (org: OwnedOrg) => JSON.stringify(["org", org.org]);
+  const selectedCenter = ownedCenters.find((center) => centerRole(center) === selectedRole);
+  const selectedOrg = ownedOrgs.find((org) => orgRole(org) === selectedRole);
+  const roleCount = ownedCenters.length + ownedOrgs.length;
 
   // Links from the help assistant (and #/... URL hashes)
   useNavigationHandler(useCallback((path: string[]) => {
@@ -61,7 +72,7 @@ export function UserPortal({ user, version, update, onLogout }: Props) {
       return true;
     }
     if (section === "me" && item === "role") {
-      if (ownedCenters.length === 0) return false;
+      if (roleCount === 0) return false;
       flashAnchor("me/role");
       return true;
     }
@@ -70,10 +81,12 @@ export function UserPortal({ user, version, update, onLogout }: Props) {
       return true;
     }
     return false;
-  }, [ownedCenters.length]));
+  }, [roleCount]));
 
   const helpPage = selectedCenter
     ? `Cost center owner view: ${selectedCenter.name} (${selectedCenter.enterprise})`
+    : selectedOrg
+    ? `Organization owner view: ${selectedOrg.org} (${selectedOrg.enterprise})`
     : tab === "usage" ? "My Usage" : "Budget Requests";
 
   return (
@@ -86,18 +99,23 @@ export function UserPortal({ user, version, update, onLogout }: Props) {
           <span className="status-text">{t("me.portalTitle")}</span>
         </div>
         <div className="status-right">
-          {ownedCenters.length > 0 && <select
+          {roleCount > 0 && <select
             className="cc-native-select cc-role-select"
             data-help-anchor="me/role"
             aria-label={t("ccOwner.switchRole")}
-            value={selectedCenter ? selectedRole : ""}
+            value={selectedCenter || selectedOrg ? selectedRole : ""}
             onChange={(event) => setSelectedRole(event.target.value)}
           >
             <option value="">{t("ccOwner.personal")}</option>
-            {ownedCenters.map((center) => <option key={JSON.stringify([center.enterprise, center.id])} value={JSON.stringify([center.enterprise, center.id])}>{t("ccOwner.owner")}: {center.name} ({center.enterprise})</option>)}
+            {ownedCenters.length > 0 && <optgroup label={t("ccOwner.owner")}>
+              {ownedCenters.map((center) => <option key={centerRole(center)} value={centerRole(center)}>{t("ccOwner.owner")}: {center.name} ({center.enterprise})</option>)}
+            </optgroup>}
+            {ownedOrgs.length > 0 && <optgroup label={t("orgOwner.owner")}>
+              {ownedOrgs.map((org) => <option key={orgRole(org)} value={orgRole(org)}>{t("orgOwner.owner")}: {org.org} ({org.enterprise})</option>)}
+            </optgroup>}
           </select>}
           <PeriodToggle value={period} onChange={(v) => ui.patch({ periodMode: v })} />
-          {!selectedCenter && <div className="view-toggle">
+          {!selectedCenter && !selectedOrg && <div className="view-toggle">
             <button
               className={`btn btn-small btn-toggle ${tab === "usage" ? "btn-toggle-active" : ""}`}
               data-help-anchor="me/usage"
@@ -135,7 +153,9 @@ export function UserPortal({ user, version, update, onLogout }: Props) {
         <main className="main-content">
           <div className="unified-dashboard">
             {rolesError && <p className="settings-error" role="alert">{t("ccOwner.loadFailed")}</p>}
-            {selectedCenter ? <OwnerCostCenterDashboard key={`${selectedRole}:${period}`} center={selectedCenter} period={period} /> : tab === "usage" ? <MyDashboard period={period} /> : <BudgetRequestPanel />}
+            {selectedCenter ? <OwnerCostCenterDashboard key={`${selectedRole}:${period}`} center={selectedCenter} period={period} />
+              : selectedOrg ? <OwnerOrgDashboard key={`${selectedRole}:${period}`} org={selectedOrg} period={period} />
+              : tab === "usage" ? <MyDashboard period={period} /> : <BudgetRequestPanel />}
           </div>
         </main>
       </div>

@@ -823,7 +823,7 @@ class DataCollector:
         }
 
     async def sync_dataset(self, dataset: str, log_fn: LogFn = None) -> dict:
-        """Sync a single enterprise-scoped dataset only ('cost_centers' or 'budgets').
+        """Sync a single dataset only ('cost_centers', 'budgets', 'enterprise_teams' or 'org_owners').
 
         Always refreshes the enterprise list first (needed by the dashboards),
         then syncs the requested dataset for every discovered enterprise.
@@ -831,6 +831,11 @@ class DataCollector:
         summary: dict = {"synced": [], "errors": []}
         if not self._api_manager:
             return summary
+
+        if dataset == "org_owners":
+            if log_fn:
+                log_fn("info", "Syncing organization owners...")
+            return await self._sync_org_owners(log_fn=log_fn)
 
         enterprises = self._api_manager.get_all_enterprises()
         if not enterprises:
@@ -1036,6 +1041,80 @@ class DataCollector:
 
         return summary
 
+    async def _sync_org_owners(self, log_fn: LogFn = None) -> dict:
+        """Sync each org's owners (admin role), members and owning enterprise.
+
+        Saved to `org_owners/{org}_latest.json`; this is what lets org owners act
+        as owners in OctoFinance once an administrator enables them for the org.
+        A failed owner lookup keeps the previous snapshot instead of erasing it.
+        """
+        summary: dict = {"synced": [], "errors": []}
+        orgs = self._api_manager.get_all_orgs()
+        if not orgs:
+            return summary
+
+        enterprises = self._api_manager.get_all_enterprises()
+        org_enterprise: dict[str, str] = {}
+        mapping_complete = True
+        for ent in enterprises:
+            api = self._api_manager.get_api_for_enterprise(ent["slug"])
+            if not api:
+                mapping_complete = False
+                continue
+            api.consume_failure()
+            for org in await api.get_enterprise_orgs(ent["slug"]):
+                if org.get("login"):
+                    org_enterprise.setdefault(org["login"].lower(), ent["slug"])
+            if api.consume_failure() is not None:
+                mapping_complete = False
+
+        for org_info in orgs:
+            org = org_info["login"]
+            enterprise = org_enterprise.get(org.lower())
+            if enterprise is None:
+                # Without read:enterprise the enterprise org list is empty; an org
+                # discovered through the same PAT as an enterprise belongs to it.
+                enterprise = next(
+                    (e["slug"] for e in enterprises if e.get("pat_id") and e.get("pat_id") == org_info.get("pat_id")),
+                    None,
+                )
+            if enterprise is None and not mapping_complete:
+                enterprise = (self.load_latest("org_owners", org) or {}).get("enterprise")
+            api = self._api_manager.get_api_for_org(org)
+            if not api:
+                summary["errors"].append(f"org_owners/{org}: no API client")
+                continue
+            try:
+                admins = await api.get_org_admins(org)
+            except Exception as e:
+                summary["errors"].append(f"org_owners/{org}: {e}")
+                if log_fn:
+                    log_fn("warning", f"  {org}: org owners unavailable - {e}")
+                continue
+            api.consume_failure()
+            members = await api.get_org_members(org)
+            failure = api.consume_failure()
+            if failure is not None:
+                summary["errors"].append(f"org_owners/{org}: members unavailable")
+                if log_fn:
+                    log_fn("warning", f"  {org}: org members unavailable, keeping the previous snapshot")
+                continue
+
+            def _person(user: dict) -> dict:
+                return {"login": user.get("login", ""), "avatar_url": user.get("avatar_url", "")}
+
+            self._save_json("org_owners", org, {
+                "org": org,
+                "enterprise": enterprise,
+                "admins": [_person(a) for a in admins if a.get("login")],
+                "members": [_person(m) for m in members if m.get("login")],
+                "synced_at": datetime.now(timezone.utc).isoformat(),
+            })
+            summary["synced"].append(f"org_owners/{org} ({len(admins)} owners, {len(members)} members)")
+            if log_fn:
+                log_fn("info", f"  {org}: org owners synced ({len(admins)} owners, {len(members)} members)")
+        return summary
+
     async def sync_all(self, log_fn: LogFn = None) -> list[dict]:
         """Sync data for all discovered orgs and enterprises via api_manager."""
         if not self._api_manager:
@@ -1055,6 +1134,11 @@ class DataCollector:
             log_fn("info", "Syncing enterprise and cost center data...")
         enterprise_summary = await self.sync_enterprises(log_fn=log_fn)
         results.append({"org": "__enterprise__", **enterprise_summary})
+
+        if log_fn:
+            log_fn("info", "Syncing organization owners...")
+        org_owner_summary = await self._sync_org_owners(log_fn=log_fn)
+        results.append({"org": "__org_owners__", **org_owner_summary})
 
         if log_fn:
             total_synced = sum(len(r["synced"]) for r in results)

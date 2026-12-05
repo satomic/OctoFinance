@@ -16,7 +16,7 @@ import (
 
 func init() { registerTools(syncTools) }
 
-var syncToolDatasets = []string{"cost_centers", "budgets", "enterprise_teams"}
+var syncToolDatasets = []string{"cost_centers", "budgets", "enterprise_teams", "org_owners"}
 
 const (
 	// A narrow dataset sync takes seconds; a full sync can take minutes on large estates.
@@ -68,8 +68,8 @@ func syncTools(tc *ToolCtx) []copilot.Tool {
 				"create_cost_center_budget, get_synced_enterprise_data, get_all_budgets summaries). "+
 				"Does not fetch billing report CSVs.",
 			[]P{
-				{Name: "dataset", Type: "string", Default: "all", Desc: "What to refresh: 'cost_centers', 'budgets' or 'enterprise_teams' for a fast " +
-					"enterprise-scoped refresh, or 'all' for the full Sync Data (every org's seats, " +
+				{Name: "dataset", Type: "string", Default: "all", Desc: "What to refresh: 'cost_centers', 'budgets', 'enterprise_teams' or 'org_owners' " +
+					"(organization owners and members) for a fast refresh, or 'all' for the full Sync Data (every org's seats, " +
 					"usage, billing and AI credits, plus all enterprise data). Prefer the narrowest " +
 					"dataset that covers what changed."},
 				{Name: "org", Type: "string", Default: "", Desc: "Only with dataset='all': sync just this organization instead of everything."},

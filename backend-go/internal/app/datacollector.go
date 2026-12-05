@@ -772,9 +772,13 @@ func (dc *DataCollector) SyncEnterpriseCopilotData(ctx context.Context, enterpri
 	return summary
 }
 
-// SyncDataset syncs a single enterprise dataset: cost_centers, budgets or enterprise_teams.
+// SyncDataset syncs a single dataset: cost_centers, budgets, enterprise_teams or org_owners.
 func (dc *DataCollector) SyncDataset(ctx context.Context, dataset string, logFn LogFn) SyncSummary {
 	summary := newSummary("")
+	if dataset == "org_owners" {
+		logFn.log("info", "Syncing organization owners...")
+		return dc.syncOrgOwners(ctx, logFn)
+	}
 	enterprises := APIs.AllEnterprises()
 	if len(enterprises) == 0 {
 		logFn.log("info", "  No enterprises discovered, skipping sync")
@@ -979,6 +983,99 @@ func (dc *DataCollector) syncBudgets(ctx context.Context, enterprises []jx.M, lo
 	return summary
 }
 
+// syncOrgOwners stores each org's owners (admin role), members and owning
+// enterprise in org_owners/{org}_latest.json. A failed owner lookup keeps the
+// previous snapshot instead of erasing it (Python _sync_org_owners).
+func (dc *DataCollector) syncOrgOwners(ctx context.Context, logFn LogFn) SyncSummary {
+	summary := newSummary("")
+	orgs := APIs.AllOrgs()
+	if len(orgs) == 0 {
+		return summary
+	}
+	enterprises := APIs.AllEnterprises()
+	orgEnterprise := map[string]string{}
+	mappingComplete := true
+	for _, ent := range enterprises {
+		slug := jx.Str(ent["slug"])
+		api := APIs.APIForEnterprise(slug)
+		if api == nil {
+			mappingComplete = false
+			continue
+		}
+		api.ConsumeFailure()
+		for _, o := range api.GetEnterpriseOrgs(ctx, slug) {
+			if login := jx.Str(o["login"]); login != "" {
+				if _, ok := orgEnterprise[strings.ToLower(login)]; !ok {
+					orgEnterprise[strings.ToLower(login)] = slug
+				}
+			}
+		}
+		if api.ConsumeFailure() != nil {
+			mappingComplete = false
+		}
+	}
+	person := func(u jx.M) jx.M {
+		return jx.M{"login": jx.Str(u["login"]), "avatar_url": jx.GetStr(u, "avatar_url")}
+	}
+	for _, info := range orgs {
+		org := jx.Str(info["login"])
+		var enterprise any
+		if slug, ok := orgEnterprise[strings.ToLower(org)]; ok {
+			enterprise = slug
+		} else if patID := jx.Str(info["pat_id"]); patID != "" {
+			// Without read:enterprise the enterprise org list is empty; an org
+			// discovered through the same PAT as an enterprise belongs to it.
+			for _, ent := range enterprises {
+				if jx.Str(ent["pat_id"]) == patID {
+					enterprise = jx.Str(ent["slug"])
+					break
+				}
+			}
+		}
+		if enterprise == nil && !mappingComplete {
+			if prev := dc.LoadLatestMap("org_owners", org); prev != nil {
+				enterprise = prev["enterprise"]
+			}
+		}
+		api := APIs.APIForOrg(org)
+		if api == nil {
+			addError(summary, fmt.Sprintf("org_owners/%s: no API client", org))
+			continue
+		}
+		admins, err := api.GetOrgAdmins(ctx, org)
+		if err != nil {
+			addError(summary, fmt.Sprintf("org_owners/%s: %v", org, err))
+			logFn.log("warning", fmt.Sprintf("  %s: org owners unavailable - %v", org, err))
+			continue
+		}
+		api.ConsumeFailure()
+		members := api.GetOrgMembers(ctx, org)
+		if api.ConsumeFailure() != nil {
+			addError(summary, fmt.Sprintf("org_owners/%s: members unavailable", org))
+			logFn.log("warning", fmt.Sprintf("  %s: org members unavailable, keeping the previous snapshot", org))
+			continue
+		}
+		adminList, memberList := []jx.M{}, []jx.M{}
+		for _, a := range admins {
+			if jx.Str(a["login"]) != "" {
+				adminList = append(adminList, person(a))
+			}
+		}
+		for _, m := range members {
+			if jx.Str(m["login"]) != "" {
+				memberList = append(memberList, person(m))
+			}
+		}
+		dc.SaveJSON("org_owners", org, jx.M{
+			"org": org, "enterprise": enterprise, "admins": adminList, "members": memberList,
+			"synced_at": jx.NowISO(),
+		})
+		addSynced(summary, fmt.Sprintf("org_owners/%s (%d owners, %d members)", org, len(admins), len(members)))
+		logFn.log("info", fmt.Sprintf("  %s: org owners synced (%d owners, %d members)", org, len(admins), len(members)))
+	}
+	return summary
+}
+
 // SyncAll syncs every discovered org, then enterprise data.
 func (dc *DataCollector) SyncAll(ctx context.Context, logFn LogFn) []SyncSummary {
 	orgs := APIs.AllOrgLogins()
@@ -991,6 +1088,10 @@ func (dc *DataCollector) SyncAll(ctx context.Context, logFn LogFn) []SyncSummary
 	ent := dc.SyncEnterprises(ctx, logFn)
 	ent["org"] = "__enterprise__"
 	results = append(results, ent)
+	logFn.log("info", "Syncing organization owners...")
+	owners := dc.syncOrgOwners(ctx, logFn)
+	owners["org"] = "__org_owners__"
+	results = append(results, owners)
 	synced, errs := 0, 0
 	for _, r := range results {
 		synced += len(summaryList(r, "synced"))

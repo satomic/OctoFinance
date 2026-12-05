@@ -43,6 +43,7 @@ Clicking a link moves the app to that place and briefly highlights the target. L
 | `#/dashboard/entteams` | Dashboard › **Enterprise Teams** tab |
 | `#/dashboard/budgets` | Dashboard › **Budgets** tab |
 | `#/dashboard/requests` | Dashboard › **Requests** tab (review budget / cost center requests) |
+| `#/dashboard/orgowners` | Dashboard › **Org Owners** tab (organization owners, budget access per org, budget limit) |
 | `#/settings` | Opens the **Settings** panel |
 | `#/settings/pats` | Settings › **GitHub Personal Access Tokens** list |
 | `#/settings/add-pat` | Settings › the **Add PAT** form |
@@ -62,13 +63,13 @@ Clicking a link moves the app to that place and briefly highlights the target. L
 | `#/toolbar/feedback` | The **Report an Issue** link in the top bar |
 | `#/user-menu` | The user chip at the top right (theme, language, demo mode, sign out) |
 
-### Regular user portal (also cost center owners)
+### Regular user portal (also cost center and organization owners)
 
 | Link | Opens / highlights |
 |------|--------------------|
 | `#/me/usage` | **My Usage** tab |
 | `#/me/budget` | **Budget Requests** tab (request a budget or a cost center change, see history) |
-| `#/me/role` | The role dropdown at the top (**Personal view** or a cost center you own); only shown to cost center owners |
+| `#/me/role` | The role dropdown at the top (**Personal view**, a cost center you own, or an organization you own); only shown to owners |
 | `#/toolbar/period` | The **All Time / Current Month** switch |
 | `#/toolbar/feedback` | The **Report an Issue** link |
 | `#/user-menu` | The user chip (theme, language, sign out) |
@@ -85,6 +86,7 @@ Key units, which are different things: a **seat** grants Copilot access (Busines
 |------|-----|------|
 | Administrator | The local admin account, GitHub logins in the SSO admin allow-list, owners of configured PATs | Full workspace: Chat, Dashboard, Settings, Console, Sync |
 | Cost center owner | A regular user an admin marked as owner of a cost center | Personal portal plus a role dropdown ([#/me/role](#/me/role)) to switch to each owned cost center |
+| Organization owner | An owner (admin role) of a GitHub organization, after an administrator turned on owner budget access for that org | Personal portal plus the same role dropdown to switch to each such organization |
 | Regular user | Anyone else signing in with GitHub SSO | Personal portal: [My Usage](#/me/usage) and [Budget Requests](#/me/budget) |
 
 ## Administrator: first-time setup
@@ -95,7 +97,7 @@ Key units, which are different things: a **seat** grants Copilot access (Busines
 4. Get detailed billing data: [Fetch CSV](#/toolbar/fetch-csv) (automatic) or [Upload CSV](#/toolbar/upload-csv) (manual export).
 5. Configure AI chat credentials: [Settings › AI Chat (Copilot)](#/settings/chat).
 6. Optional: let other people sign in with GitHub: [Settings › GitHub SSO](#/settings/sso).
-7. Optional: assign cost center owners in [Cost Centers](#/dashboard/costcenter).
+7. Optional: assign cost center owners in [Cost Centers](#/dashboard/costcenter), or let organization owners manage member budgets in [Org Owners](#/dashboard/orgowners).
 
 ## Top bar (administrator)
 
@@ -190,6 +192,7 @@ Most tabs have filters (organization, cost center, enterprise team, user, date r
 - [Unassigned Users](#/dashboard/unassigned): Copilot seat holders that are in no active cost center; select users and a target center to bulk-assign them.
 - [Enterprise Teams](#/dashboard/entteams): teams, members, assigned orgs, matched seats, active users, usage and estimated cost, plus seat holders outside every team. Has its own Sync for rosters.
 - [Budgets](#/dashboard/budgets): enterprise budgets by scope with amount, consumed, remaining, percent and hard/soft limit.
+- [Org Owners](#/dashboard/orgowners): every organization with its owners (read from GitHub on each Sync Data), members, enterprise and organization AI credits budget. Per org: **Owners may set member budgets** (off by default). The global **Individual budgets cannot exceed the organization budget** switch (on by default) applies to all org owners. **Sync org owners** refreshes budgets and owners.
 - [Requests](#/dashboard/requests): **Review** and **History** of budget and cost center requests from users.
 
 ## How-to (administrator)
@@ -199,6 +202,8 @@ Most tabs have filters (organization, cost center, enterprise team, user, date r
 **AI Credit Cap**: in [Cost Centers](#/dashboard/costcenter), the toggle per center. When on, the center is limited to the AI credits included in its members' licenses instead of drawing on the shared enterprise pool. It switches immediately and rolls back with an error if GitHub rejects it; progress is logged in the [Console](#/console). Some resource types make GitHub refuse the change.
 
 **Make someone a cost center owner**: [Cost Centers](#/dashboard/costcenter) › expand an active center › turn on **Cost center owner** next to the member. They sign in with that GitHub account and pick the center in the role dropdown. GitHub SSO must allow regular users ([GitHub SSO](#/settings/sso)).
+
+**Let organization owners set member budgets**: first create an AI credits budget for the organization on GitHub (enterprise billing › budgets, scope *Organization*), then [Org Owners](#/dashboard/orgowners) › **Sync org owners** › turn on **Owners may set member budgets** for the org. The switch stays greyed out for orgs that have no organization budget, are not in an enterprise, or are not synced yet; turning it on re-checks the org budget on GitHub. Optionally change the global budget limit switch on the same page. Turning the org off removes the role immediately.
 
 **Share a cost center report**: [Cost Centers](#/dashboard/costcenter) › **Share** on the row › public link or password; the link can be updated or disabled later. **Download Report** gives an HTML file. Demo mode disables the report download.
 
@@ -225,6 +230,13 @@ Most tabs have filters (organization, cost center, enterprise team, user, date r
 - Owners can set or edit **individual budgets** for members only when the AI Credit Cap is **enabled** and verified. With the cap off (or unknown), budgets are read-only, to avoid uncapped spending. Only administrators can change the cap.
 - Owners cannot sync data, configure PATs/SSO, use the AI Chat, approve requests or see centers they do not own.
 
+## Organization owners
+
+- An organization owner (GitHub *admin* role) gets the role only after an administrator turns it on for that org in [Org Owners](#/dashboard/orgowners), and only for orgs inside an enterprise. Pick `Organization owner: <org> (<enterprise>)` in the [role dropdown](#/me/role).
+- The view shows the organization budget (amount, consumed, remaining) and two tabs: **Organization usage** (AI credits and cost, billed cost, members, charts by model and member, Input, Output & Cache) with a scope switch: **Billed to this org** (default; records GitHub bills to the org, i.e. users whose Copilot seat comes from it, matching the bill and the org budget) or **All usage by members** (everything the org's current members used, whichever org is billed; can overlap other orgs) and **Settings** (member individual budgets).
+- Member budgets are editable only while the organization has an AI credits budget on GitHub. When the global limit is on, a member's budget cannot exceed the organization budget. Before every save, the owner role, the member's membership and the org budget are checked again on GitHub.
+- A member has one individual budget across the enterprise, so cost center owners, other org owners or administrators may also change it; the latest save applies.
+
 ## Troubleshooting
 
 | Symptom | What to check |
@@ -239,7 +251,7 @@ Most tabs have filters (organization, cost center, enterprise team, user, date r
 | Budget create/update fails | Token needs `manage_billing:copilot`; read the error in the chat or [Console](#/console) |
 | SSO sends me back to the login page | Same origin for browsing and callback URL, proxy forwarding host/protocol |
 | A user cannot sign in | [GitHub SSO](#/settings/sso) must allow any GitHub user (or list them as admins) |
-| Owner does not see the role dropdown | The owner grant in [Cost Centers](#/dashboard/costcenter) and the signed-in GitHub account; reload the page |
+| Owner does not see the role dropdown | The owner grant in [Cost Centers](#/dashboard/costcenter) (or, for organization owners, the org switch in [Org Owners](#/dashboard/orgowners) and a Sync Data since they became an org owner) and the signed-in GitHub account; reload the page |
 | A regular user's usage is empty | Admin needs to sync and fetch CSVs; login must match; the selected period may have no data |
 | Numbers differ between tabs | Different sources/bases: seat estimates, AI Usage (gross), Usage Report (net), budgets. Don't add them up |
 

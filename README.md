@@ -283,6 +283,10 @@ Owners can review their center's usage and credit pool, view the administrator-c
 
 See the [owner usage and budget guide](docs/USAGE.md#cost-center-owner-portal) for role switching and a screenshot of the member budget editor.
 
+### Organization Owner
+
+GitHub organization owners are read on every Sync Data. Once an administrator enables an organization in **Dashboard > Org Owners** (only possible when the org has an AI credits budget), its owners get the same role selector with org usage and member budget management. A global switch keeps member budgets at or below the organization budget. See the [organization owner guide](docs/USAGE.md#organization-owner-portal).
+
 ---
 
 ## Problem & Solution

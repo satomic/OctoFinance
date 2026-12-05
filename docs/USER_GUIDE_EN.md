@@ -461,6 +461,16 @@ Owners cannot configure PAT/SSO, perform global sync/imports, use administrator 
 
 Ask administrators to change center allowances, resources or fix sync failures. Submit your own budget or membership requests through personal view as described in Chapter 3.
 
+### 2.6 Organization Owners
+
+Owners (`admin` role) of each GitHub organization are read on every **Sync Data**. They get no access until an administrator enables them for that organization:
+
+1. Create an organization-scope AI credits budget for the org on GitHub.
+2. Open **Dashboard > Org Owners**, select **Sync org owners**, and turn on **Owners may set member budgets** for the org. The switch is disabled for orgs without an organization budget, outside any enterprise, or not yet synced; enabling re-checks the budget on GitHub.
+3. The global **Individual budgets cannot exceed the organization budget** switch (on by default) applies to every organization owner.
+
+The org owner then selects `Organization owner: <org> (<enterprise>)` in the same role selector used for cost centers. The view shows the organization budget, an **Organization usage** tab with billing records attributed to that org, and a **Settings** tab with member individual budgets. Saving re-checks the owner role, the member's org membership and the organization budget on GitHub. A member's individual budget is shared across the enterprise, so another owner or an administrator may change it later; the latest save applies.
+
 <a id="user"></a>
 ## Chapter 3: Regular Users
 

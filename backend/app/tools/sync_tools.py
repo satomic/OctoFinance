@@ -19,7 +19,7 @@ from copilot import define_tool
 from ..services.data_collector import data_collector
 from ..services.sync_manager import sync_manager
 
-DATASETS = ("cost_centers", "budgets", "enterprise_teams")
+DATASETS = ("cost_centers", "budgets", "enterprise_teams", "org_owners")
 
 # A narrow dataset sync takes seconds; a full sync can take minutes on large estates.
 WAIT_TIMEOUT_SECONDS = 600
@@ -33,8 +33,8 @@ class SyncDataParams(BaseModel):
     dataset: str = Field(
         default="all",
         description=(
-            "What to refresh: 'cost_centers', 'budgets' or 'enterprise_teams' for a fast "
-            "enterprise-scoped refresh, or 'all' for the full Sync Data (every org's seats, "
+            "What to refresh: 'cost_centers', 'budgets', 'enterprise_teams' or 'org_owners' "
+            "(organization owners and members) for a fast refresh, or 'all' for the full Sync Data (every org's seats, "
             "usage, billing and AI credits, plus all enterprise data). Prefer the narrowest "
             "dataset that covers what changed."
         ),

@@ -461,6 +461,16 @@ owner 不能配置 PAT/SSO、全局同步或导入 CSV，不能使用管理员 A
 
 需要增加中心额度、变更资源归属或解决同步失败时联系管理员。自己的预算或归属申请从个人视图提交，见第三章。
 
+### 2.6 Org 负责人
+
+每次 **Sync Data** 都会读取每个 GitHub org 的 owner（`admin` 角色）。在管理员为该 org 开启之前，他们没有任何额外权限：
+
+1. 先在 GitHub 上为该 org 创建 org 级别（scope 为 Organization）的 AI credits 预算。
+2. 打开 **Dashboard > Org 负责人**，点击 **同步 Org 负责人**，再为该 org 打开 **允许负责人设置成员预算**。没有 org 预算、不属于任何 enterprise 或尚未同步的 org，开关为灰色；开启时会在 GitHub 上再次校验 org 预算。
+3. 全局开关 **个人预算不能超过 org 预算**（默认开启）对所有 org 负责人生效。
+
+Org 负责人在与 Cost Center Owner 相同的角色选择器中选择 `Org 负责人: <org> (<enterprise>)`。视图会显示 org 预算，**Org 用量** 页签展示归属该 org 的计费记录，**设置** 页签用于管理成员个人预算。保存前会在 GitHub 上再次校验负责人身份、成员的 org 成员关系以及 org 预算。成员的个人预算在整个 enterprise 中只有一份，其他负责人或管理员之后也可能修改，以最后一次保存为准。
+
 <a id="user"></a>
 ## 第三章：普通用户
 
