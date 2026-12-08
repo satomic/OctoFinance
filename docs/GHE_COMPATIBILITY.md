@@ -49,7 +49,7 @@ Legend: ✅ same behavior and schema · ⚠️ difference · ➖ same "unsupport
 | `GET /orgs/{org}` | 200 | 200 | ✅ |
 | `GET /orgs/{org}/members` | 200 | 200 | ✅ |
 | `GET /orgs/{org}/teams` | 200 | 200 | ✅ |
-| `GET /user/enterprise-memberships` | 404 | 404 | ➖ Auto-discovery doesn't work on either platform; the manual enterprise slug in PAT settings is required on both |
+| `GET /user/enterprise-memberships` | 404 | 404 | ➖ Auto-discovery doesn't work on either platform. On ghe.com, OctoFinance falls back to the host's subdomain as the enterprise slug when `GET /enterprises/{subdomain}/teams` does not return 404; otherwise, and on github.com, set the enterprise slug in PAT settings |
 | `GET /enterprises/{e}/organizations` | 404 | 404 | ➖ |
 
 ### Copilot seats and billing

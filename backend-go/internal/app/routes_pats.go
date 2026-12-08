@@ -131,6 +131,9 @@ func addPAT(c *Ctx) any {
 				Collector.SyncOrg(ctx, org, logFn)
 			}
 			Collector.SyncEnterprises(ctx, logFn)
+			// Org owner snapshots (owners, members, owning enterprise) feed the
+			// Organization Owners page.
+			Collector.SyncDataset(ctx, "org_owners", logFn)
 		}, "pat_change")
 	}
 	return jx.M{"pat": maskedPAT(patID), "user": jx.GetStr(user, "login")}

@@ -424,6 +424,8 @@ func (c *Client) GetOrgDetail(ctx context.Context, org string) (jx.M, error) {
 }
 
 // DiscoverEnterprises lists enterprise memberships as {slug, name, id, role}.
+// GHE.com does not serve /user/enterprise-memberships; there the host's
+// subdomain is tried as the enterprise slug instead.
 func (c *Client) DiscoverEnterprises(ctx context.Context) []jx.M {
 	var memberships []jx.M
 	page := 1
@@ -435,6 +437,9 @@ func (c *Client) DiscoverEnterprises(ctx context.Context) []jx.M {
 		}
 		if r.Status == 404 || r.Status == 403 {
 			c.recordResponseFailure("enterprise_memberships", r)
+			if githost.IsGHE(c.Host()) {
+				return c.discoverGHEEnterprise(ctx)
+			}
 			return []jx.M{}
 		}
 		if err := RaiseForStatus(r); err != nil {
@@ -466,6 +471,19 @@ func (c *Client) DiscoverEnterprises(ctx context.Context) []jx.M {
 		})
 	}
 	return out
+}
+
+// discoverGHEEnterprise returns the single enterprise of a GHE.com host, which
+// is normally slugged like the host's subdomain. The slug is kept unless GitHub
+// reports it does not exist (404); a 403 only means the PAT lacks read:enterprise.
+func (c *Client) discoverGHEEnterprise(ctx context.Context) []jx.M {
+	slug, _, _ := strings.Cut(c.Host(), ".")
+	r, err := c.Get(ctx, "/enterprises/"+slug+"/teams", url.Values{"per_page": {"1"}}, nil)
+	if err != nil || r.Status == 404 {
+		return []jx.M{}
+	}
+	c.ConsumeFailure()
+	return []jx.M{{"slug": slug, "name": slug, "id": nil, "role": "member"}}
 }
 
 // GetOrgMembers lists members of an organization.

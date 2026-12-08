@@ -305,3 +305,16 @@ def _build_tools_for_session(self, working_directory):
 | `backend/app/services/chat_auth_store.py` | AI chat (Copilot CLI) token and host set in Settings (`data/copilot_chat.json`) |
 | `backend/app/services/github_host.py` | Host model: github.com vs `<subdomain>.ghe.com` (data residency), API/web base URLs |
 | `backend/app/config.py` | Pricing, paths, directories |
+
+---
+
+## Releasing
+
+### Version number
+A version bump (e.g. `2.3.0` → `2.3.1`) updates every place below together:
+- `backend/app/config.py` (`APP_VERSION`) and `backend-go/internal/app/config.go` (`AppVersion`)
+- `frontend/package.json` and `frontend/package-lock.json`: run `npm version <x.y.z> --no-git-tag-version` in `frontend/`
+- The "Applies to" line at the top of `docs/ARCHITECTURE.md`, `docs/FEATURES.md`, `docs/SECURITY.md`, `docs/USAGE.md`, `docs/USER_GUIDE_EN.md` and `docs/USER_GUIDE_CN.md`, plus the screenshot note on line 7 of `docs/USER_GUIDE_EN.md`. Leave historical mentions ("entries written before v2.3.0") unchanged.
+
+### Release notes
+Release notes go in `tmp/RELEASE-v<x.y.z>.md` (`tmp/` is git-ignored), not in `docs/`. Follow the previous files: English, `# v<x.y.z>` title, a one-paragraph summary, `## Added` / `## Fixed` sections that explain cause and behavior, and a closing `## Upgrade` section with the `docker pull` / `docker run` commands for the new tag.

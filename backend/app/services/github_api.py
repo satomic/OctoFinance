@@ -9,7 +9,7 @@ import logging
 import httpx
 
 from ..config import COPILOT_PRICING
-from .github_host import host_from_api_base, web_base_url
+from .github_host import host_from_api_base, is_ghe_host, web_base_url
 
 logger = logging.getLogger(__name__)
 
@@ -172,6 +172,8 @@ class GitHubAPI:
         """Discover all enterprises the authenticated user belongs to.
         API: GET /user/enterprise-memberships
         Returns list of dicts with enterprise slug, name, and role.
+        GHE.com does not serve that endpoint; there the host's subdomain is
+        tried as the enterprise slug instead.
         """
         try:
             memberships = []
@@ -183,6 +185,8 @@ class GitHubAPI:
                 )
                 if resp.status_code in (404, 403):
                     self._record_response_failure("enterprise_memberships", resp)
+                    if is_ghe_host(self.host):
+                        return await self._discover_ghe_enterprise()
                     return []
                 resp.raise_for_status()
                 batch = resp.json()
@@ -205,6 +209,19 @@ class GitHubAPI:
         except Exception as e:
             self._record_failure("enterprise_memberships", detail=str(e))
             return []
+
+    async def _discover_ghe_enterprise(self) -> list[dict]:
+        """A GHE.com host belongs to one enterprise, normally slugged like its subdomain.
+
+        The slug is kept unless GitHub reports it does not exist (404); a 403
+        only means the PAT lacks read:enterprise.
+        """
+        slug = self.host.split(".", 1)[0]
+        resp = await self.client.get(f"/enterprises/{slug}/teams", params={"per_page": 1})
+        if resp.status_code == 404:
+            return []
+        self.consume_failure()
+        return [{"slug": slug, "name": slug, "id": None, "role": "member"}]
 
     async def get_org_members(self, org: str) -> list[dict]:
         """Get all members of an organization.

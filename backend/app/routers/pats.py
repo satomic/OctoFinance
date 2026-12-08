@@ -131,6 +131,9 @@ async def add_pat(request: AddPATRequest, http: Request):
             # enterprise-level Copilot data so data/enterprise/, data/cost_centers/,
             # and the enterprise-only Copilot data stay in sync with the new PAT.
             await data_collector.sync_enterprises(log_fn=log_fn)
+            # Org owner snapshots (owners, members, owning enterprise) feed the
+            # Organization Owners page.
+            await data_collector.sync_dataset("org_owners", log_fn=log_fn)
 
         sync_manager.run_in_background(_sync_new_orgs, trigger="pat_change")
 
