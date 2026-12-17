@@ -53,6 +53,8 @@ export const th = {
   "ccDash.downloadDemoDisabled": "ใช้ไม่ได้ในโหมดสาธิต: รายงานมีชื่อผู้ใช้จริง",
   "sidebar.noOrgs": "ไม่พบองค์กร",
   "sidebar.noCopilot": "ไม่มี Copilot",
+  "sidebar.archived": "เก็บถาวร",
+  "sidebar.archivedHint": "ไม่สามารถเข้าถึงได้แล้ว แสดงข้อมูลจากการซิงก์ที่สำเร็จครั้งล่าสุด",
   "sort.name": "ชื่อ",
   "sort.seats": "ที่นั่งทั้งหมด",
   "sort.active": "ที่นั่งที่ใช้งาน",

@@ -53,6 +53,8 @@ export const vi = {
   "ccDash.downloadDemoDisabled": "Không khả dụng ở chế độ demo: báo cáo chứa tên người dùng thật",
   "sidebar.noOrgs": "Chưa tìm thấy tổ chức",
   "sidebar.noCopilot": "Không có Copilot",
+  "sidebar.archived": "Đã lưu trữ",
+  "sidebar.archivedHint": "Không còn truy cập được; đang hiển thị dữ liệu từ lần đồng bộ thành công gần nhất",
   "sort.name": "Tên",
   "sort.seats": "Tổng ghế",
   "sort.active": "Ghế hoạt động",

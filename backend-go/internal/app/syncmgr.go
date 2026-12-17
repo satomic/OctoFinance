@@ -375,7 +375,7 @@ func (s *SyncManager) CronExpr() string {
 // RunFullSync refreshes every JSON dataset, then ingests the latest billing CSVs
 // (used by the startup and scheduled runs).
 func RunFullSync(ctx context.Context, logFn LogFn) {
-	Collector.SyncAll(ctx, logFn)
+	Collector.SyncAll(ctx, logFn, true)
 	result, err := csvFetchLatestSafe(ctx, logFn)
 	if err != nil {
 		Logger.Error("Scheduled billing report CSV fetch failed: " + err.Error())

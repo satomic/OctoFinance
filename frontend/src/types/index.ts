@@ -24,6 +24,8 @@ export interface OrgInfo {
   enterprise?: string;
   pat_user?: string;
   host?: string;
+  /** No longer accessible to any PAT (deleted/left); its data is kept as history and not synced */
+  archived?: boolean;
 }
 
 export interface PATInfo {

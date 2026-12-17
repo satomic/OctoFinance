@@ -121,7 +121,7 @@ func syncTools(tc *ToolCtx) []copilot.Tool {
 					case org != "":
 						got = []SyncSummary{Collector.SyncOrg(ctx, org, logFn)}
 					default:
-						got = Collector.SyncAll(ctx, logFn)
+						got = Collector.SyncAll(ctx, logFn, true)
 					}
 					mu.Lock()
 					summaries = append(summaries, got...)

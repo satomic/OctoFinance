@@ -71,8 +71,8 @@ async def sync_all(http: Request, session_id: str | None = Query(default=None)):
     collectors = _get_collectors(session_id)
 
     async def _do_sync(log_fn):
-        for collector in collectors:
-            await collector.sync_all(log_fn=log_fn)
+        for i, collector in enumerate(collectors):
+            await collector.sync_all(log_fn=log_fn, refresh_orgs=i == 0)
 
     sync_manager.run_in_background(_do_sync)
     audit_log.record("start_sync", audit_log.actor_of(http), scope="all")

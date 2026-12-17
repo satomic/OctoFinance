@@ -53,6 +53,8 @@ export const en = {
   "ccDash.downloadDemoDisabled": "Not available in demo mode: the report contains real user names",
   "sidebar.noOrgs": "No organizations discovered",
   "sidebar.noCopilot": "No Copilot",
+  "sidebar.archived": "Archived",
+  "sidebar.archivedHint": "No longer accessible; showing data from the last successful sync",
   "sort.name": "Name",
   "sort.seats": "Total Seats",
   "sort.active": "Active Seats",

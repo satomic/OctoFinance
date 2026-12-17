@@ -235,6 +235,7 @@ async def get_orgs():
             "has_copilot": billing is not None,
             "enterprise": org_info.get("enterprise", "Independent"),
             "pat_user": org_info.get("pat_user", ""),
+            "archived": bool(org_info.get("archived")),
         }
 
         if billing:

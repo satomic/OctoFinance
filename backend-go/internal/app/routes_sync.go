@@ -69,8 +69,8 @@ func syncAll(c *Ctx) any {
 	}
 	collectors := syncCollectors(c.Query("session_id"))
 	Syncs.RunInBackground(func(ctx context.Context, logFn LogFn) {
-		for _, dc := range collectors {
-			dc.SyncAll(ctx, logFn)
+		for i, dc := range collectors {
+			dc.SyncAll(ctx, logFn, i == 0)
 		}
 	}, "manual")
 	AuditRecord("start_sync", AuditActor(c), jx.M{"scope": "all"})

@@ -411,6 +411,11 @@ class DataCollector:
         if log_fn:
             log_fn("info", f"Syncing {org}...")
 
+        if self._api_manager and self._api_manager.is_org_archived(org):
+            if log_fn:
+                log_fn("info", f"  {org}: archived (no longer accessible), keeping its data as history")
+            return summary
+
         api = self._get_api_for_org(org)
         role = self._api_manager.get_org_role(org) if self._api_manager else None
         if api is None:
@@ -1049,7 +1054,7 @@ class DataCollector:
         A failed owner lookup keeps the previous snapshot instead of erasing it.
         """
         summary: dict = {"synced": [], "errors": []}
-        orgs = self._api_manager.get_all_orgs()
+        orgs = self._api_manager.get_live_orgs()
         if not orgs:
             return summary
 
@@ -1115,14 +1120,30 @@ class DataCollector:
                 log_fn("info", f"  {org}: org owners synced ({len(admins)} owners, {len(members)} members)")
         return summary
 
-    async def sync_all(self, log_fn: LogFn = None) -> list[dict]:
-        """Sync data for all discovered orgs and enterprises via api_manager."""
+    async def sync_all(self, log_fn: LogFn = None, refresh_orgs: bool = True) -> list[dict]:
+        """Sync data for all discovered orgs and enterprises via api_manager.
+
+        ``refresh_orgs`` rediscovers the PATs' orgs first, so a deleted org is
+        archived (kept as history, no longer synced) instead of failing.
+        """
         if not self._api_manager:
             return []
 
-        org_logins = self._api_manager.get_all_org_logins()
+        if refresh_orgs:
+            archived_before = set(self._api_manager.get_archived_org_logins())
+            await self._api_manager.refresh()
+            if log_fn:
+                for org in self._api_manager.get_archived_org_logins():
+                    if org not in archived_before:
+                        log_fn("warning", f"Organization {org} no longer exists or is no longer accessible; "
+                                          "keeping its data as history and no longer syncing it")
+
+        org_logins = self._api_manager.get_live_org_logins()
         if log_fn:
             log_fn("info", f"Starting sync for {len(org_logins)} org(s): {', '.join(org_logins)}")
+            archived = self._api_manager.get_archived_org_logins()
+            if archived:
+                log_fn("info", f"Skipping {len(archived)} archived org(s) kept as history: {', '.join(archived)}")
 
         results = []
         for org_name in org_logins:

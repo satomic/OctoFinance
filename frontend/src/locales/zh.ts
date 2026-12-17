@@ -53,6 +53,8 @@ export const zh = {
   "ccDash.downloadDemoDisabled": "演示模式下不可用：报告包含真实用户名",
   "sidebar.noOrgs": "未发现组织",
   "sidebar.noCopilot": "无 Copilot",
+  "sidebar.archived": "已归档",
+  "sidebar.archivedHint": "已无法访问；显示最后一次成功同步的数据",
   "sort.name": "名称",
   "sort.seats": "总席位",
   "sort.active": "活跃席位",

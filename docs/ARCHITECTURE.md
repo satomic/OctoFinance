@@ -86,7 +86,9 @@ Go backend mirrors them one file per module (see [backend-go/README.md](../backe
 
 ```
 1. PAT Configuration → Auto-discover user → Auto-discover orgs & enterprises → Detect Copilot plans
-2. Data Sync        → Fetch seats, billing, usage, metrics, AI credits, cost centers, budgets, enterprise teams
+2. Data Sync        → Re-discover orgs; an org the PAT no longer sees (deleted, left) is archived:
+                      still listed with its cached data as history, but no longer synced
+                    → Fetch seats, billing, usage, metrics, AI credits, cost centers, budgets, enterprise teams
                     → Merge into data/{category}/{org}_latest.json (atomic write)
 3. Admin Message    → Copilot SDK Session → LLM selects tools → Tools read cache or call live API
 4. AI Analysis      → Recommendations → Admin approval → Execute via GitHub API → Audit log

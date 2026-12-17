@@ -53,6 +53,8 @@ export const ja = {
   "ccDash.downloadDemoDisabled": "デモモードでは利用できません：レポートに実際のユーザー名が含まれます",
   "sidebar.noOrgs": "組織が見つかりません",
   "sidebar.noCopilot": "Copilot なし",
+  "sidebar.archived": "アーカイブ済み",
+  "sidebar.archivedHint": "アクセスできなくなりました。最後に成功した同期のデータを表示しています",
   "sort.name": "名前",
   "sort.seats": "総シート数",
   "sort.active": "アクティブシート",

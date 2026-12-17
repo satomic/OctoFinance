@@ -53,6 +53,8 @@ export const hi = {
   "ccDash.downloadDemoDisabled": "डेमो मोड में उपलब्ध नहीं: रिपोर्ट में असली यूज़र नाम हैं",
   "sidebar.noOrgs": "कोई संगठन नहीं मिला",
   "sidebar.noCopilot": "Copilot नहीं",
+  "sidebar.archived": "संग्रहीत",
+  "sidebar.archivedHint": "अब उपलब्ध नहीं; अंतिम सफल सिंक का डेटा दिखाया जा रहा है",
   "sort.name": "नाम",
   "sort.seats": "कुल सीटें",
   "sort.active": "सक्रिय सीटें",

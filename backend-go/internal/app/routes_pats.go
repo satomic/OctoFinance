@@ -196,7 +196,7 @@ func updatePAT(c *Ctx) any {
 	if includeChanged || tokenChanged {
 		APIs.Rebuild(c.R.Context())
 		Syncs.RunInBackground(func(ctx context.Context, logFn LogFn) {
-			Collector.SyncAll(ctx, logFn)
+			Collector.SyncAll(ctx, logFn, true)
 		}, "pat_change")
 	}
 	return jx.M{"pat": maskedPAT(patID)}

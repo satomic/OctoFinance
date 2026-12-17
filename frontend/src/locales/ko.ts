@@ -53,6 +53,8 @@ export const ko = {
   "ccDash.downloadDemoDisabled": "데모 모드에서는 사용할 수 없습니다: 보고서에 실제 사용자 이름이 포함됩니다",
   "sidebar.noOrgs": "발견된 조직이 없습니다",
   "sidebar.noCopilot": "Copilot 없음",
+  "sidebar.archived": "보관됨",
+  "sidebar.archivedHint": "더 이상 접근할 수 없음; 마지막으로 성공한 동기화 데이터를 표시합니다",
   "sort.name": "이름",
   "sort.seats": "전체 좌석",
   "sort.active": "활성 좌석",

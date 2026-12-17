@@ -1,7 +1,7 @@
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import AsyncMock, patch
+from unittest.mock import ANY, AsyncMock, patch
 
 from backend.app.config import COPILOT_PRICING
 from backend.app.routers import data
@@ -131,8 +131,11 @@ class EnterpriseSeatTests(unittest.IsolatedAsyncioTestCase):
                 "include_organizations": True, "enterprise_slugs": ["example"],
             }]
             await self.manager.rebuild()
+            pats.update.assert_any_call("token", last_synced_at=ANY)
+            self.assertFalse(any("orgs" in call.kwargs for call in pats.update.call_args_list))
 
-        self.assertEqual(self.manager.get_all_orgs(), [])
+        # Not knowing the org list keeps the previous orgs instead of dropping them
+        self.assertEqual(self.manager.get_all_orgs(), [{"login": "personal-org", "pat_id": "token"}])
         self.assertEqual([enterprise["slug"] for enterprise in self.manager.get_all_enterprises()], ["example"])
 
     async def test_disabled_org_scanning_preserves_enterprise_usage_sync(self):

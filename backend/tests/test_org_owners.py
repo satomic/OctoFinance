@@ -146,7 +146,7 @@ class OrgOwnerSyncTests(unittest.IsolatedAsyncioTestCase):
         api.get_org_members = AsyncMock(return_value=[{"login": "alice"}, {"login": "bob"}])
         api.consume_failure.return_value = None
         manager = MagicMock()
-        manager.get_all_orgs.return_value = [{"login": "Acme", "pat_id": "p2"}, {"login": "Solo", "pat_id": "p3"}]
+        manager.get_live_orgs.return_value = [{"login": "Acme", "pat_id": "p2"}, {"login": "Solo", "pat_id": "p3"}]
         manager.get_all_enterprises.return_value = [{"slug": "ent", "pat_id": "p1"}]
         manager.get_api_for_enterprise.return_value = api
         manager.get_api_for_org.return_value = api
@@ -169,7 +169,7 @@ class OrgOwnerSyncTests(unittest.IsolatedAsyncioTestCase):
         api.get_org_members = AsyncMock(return_value=[{"login": "alice"}, {"login": "bob"}])
         api.consume_failure.side_effect = lambda: failures.pop() if failures else None
         manager = MagicMock()
-        manager.get_all_orgs.return_value = [{"login": "Acme", "pat_id": "p2"}]
+        manager.get_live_orgs.return_value = [{"login": "Acme", "pat_id": "p2"}]
         manager.get_all_enterprises.return_value = [{"slug": "ent", "pat_id": "p1"}]
         manager.get_api_for_enterprise.return_value = api
         manager.get_api_for_org.return_value = api

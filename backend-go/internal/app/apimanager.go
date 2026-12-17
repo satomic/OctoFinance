@@ -22,10 +22,11 @@ type APIManager struct {
 	instances       map[string]*ghapi.Client // pat_id -> client
 	instanceOrder   []string
 	orgToPat        map[string]string
-	allOrgs         []jx.M
+	allOrgs         []jx.M          // live + archived orgs
 	discoveredUsers map[string]jx.M // pat_id -> user
 	userOrder       []string
 	allEnterprises  []jx.M
+	lastRebuild     time.Time
 }
 
 // APIs is the global API manager.
@@ -42,7 +43,9 @@ type discovery struct {
 }
 
 // discover runs user/org/enterprise discovery for one PAT outside the lock.
-func discoverPAT(ctx context.Context, pat jx.M, api *ghapi.Client, verbose bool) (*discovery, error) {
+// previous holds the orgs discovered last time; orgs this PAT listed before
+// but GitHub no longer returns become archived (kept as history, not synced).
+func discoverPAT(ctx context.Context, pat jx.M, api *ghapi.Client, previous []jx.M, verbose bool) (*discovery, error) {
 	label := jx.Str(pat["label"])
 	patID := jx.Str(pat["id"])
 	host := jx.OrStr(pat, "host", githost.DefaultHost)
@@ -55,55 +58,72 @@ func discoverPAT(ctx context.Context, pat jx.M, api *ghapi.Client, verbose bool)
 		printf("[APIManager] PAT '%s' authenticated as: %s", label, jx.GetStr(user, "login", "unknown"))
 	}
 	Pats.Update(patID, jx.M{"user_login": jx.GetStr(user, "login"), "user_avatar": jx.GetStr(user, "avatar_url")})
-
-	includeOrgs := jx.GetBoolDef(pat, "include_organizations", true)
-	var orgs []jx.M
-	if includeOrgs {
-		orgs, err = api.DiscoverOrgs(ctx)
-		if err != nil {
-			orgs = nil
-			if verbose {
-				printf("[APIManager] Failed to discover organizations for PAT '%s': %v", label, err)
-			}
-		}
-	} else if verbose {
-		printf("[APIManager] PAT '%s' has organization scanning disabled, skipping org discovery", label)
+	patFields := jx.M{
+		"pat_id":    patID,
+		"pat_label": label,
+		"pat_user":  jx.GetStr(user, "login"),
+		"host":      host,
 	}
-	logins := jx.L{}
-	for _, o := range orgs {
-		logins = append(logins, jx.Str(o["login"]))
-	}
-	Pats.Update(patID, jx.M{"orgs": logins})
-	if includeOrgs && verbose {
-		printf("[APIManager] PAT '%s' has %d orgs: %v", label, len(orgs), logins)
-	}
-	roles := recordOrgRoles(ctx, api, patID, orgs)
 
 	entries := []jx.M{}
-	for _, o := range orgs {
-		login := jx.Str(o["login"])
-		enterprise := "Unknown"
-		detail, derr := api.GetOrgDetail(ctx, login)
-		if derr == nil {
-			enterprise = strings.TrimSpace(jx.GetStr(detail, "company"))
-			if enterprise == "" {
-				enterprise = "Independent"
+	if jx.GetBoolDef(pat, "include_organizations", true) {
+		orgs, err := api.DiscoverOrgs(ctx)
+		if err != nil {
+			printf("[APIManager] Failed to discover organizations for PAT '%s': %v", label, err)
+			// Not knowing the org list is no reason to drop or archive orgs
+			for _, o := range previous {
+				if jx.Str(o["pat_id"]) == patID {
+					entries = append(entries, o)
+				}
 			}
-		} else if verbose {
-			printf("[APIManager] Failed to get detail for %s: %v", login, derr)
+		} else {
+			logins := jx.L{}
+			liveLogins := []string{}
+			for _, o := range orgs {
+				logins = append(logins, jx.Str(o["login"]))
+				liveLogins = append(liveLogins, jx.Str(o["login"]))
+			}
+			if verbose {
+				printf("[APIManager] PAT '%s' has %d orgs: %v", label, len(orgs), logins)
+			}
+			roles := recordOrgRoles(ctx, api, patID, orgs)
+			orgEnterprises := jx.M{}
+			for _, o := range orgs {
+				login := jx.Str(o["login"])
+				enterprise := "Unknown"
+				detail, derr := api.GetOrgDetail(ctx, login)
+				if derr == nil {
+					enterprise = strings.TrimSpace(jx.GetStr(detail, "company"))
+					if enterprise == "" {
+						enterprise = "Independent"
+					}
+				} else if verbose {
+					printf("[APIManager] Failed to get detail for %s: %v", login, derr)
+				}
+				var role any
+				if r, ok := roles[strings.ToLower(login)]; ok {
+					role = r
+				}
+				orgEnterprises[login] = enterprise
+				entries = append(entries, jx.Merge(o, patFields, jx.M{
+					"enterprise":      enterprise,
+					"membership_role": role,
+				}))
+			}
+			archived := archiveMissingOrgs(pat, liveLogins, previous)
+			archivedList := jx.L{}
+			for _, a := range archived {
+				archivedList = append(archivedList, a)
+				entries = append(entries, jx.Merge(a, patFields, jx.M{"archived": true, "membership_role": nil}))
+			}
+			Pats.Update(patID, jx.M{"orgs": logins, "org_enterprises": orgEnterprises, "archived_orgs": archivedList})
 		}
-		var role any
-		if r, ok := roles[strings.ToLower(login)]; ok {
-			role = r
+	} else {
+		Pats.Update(patID, jx.M{"orgs": jx.L{}})
+		recordOrgRoles(ctx, api, patID, nil)
+		if verbose {
+			printf("[APIManager] PAT '%s' has organization scanning disabled, skipping org discovery", label)
 		}
-		entries = append(entries, jx.Merge(o, jx.M{
-			"enterprise":      enterprise,
-			"pat_id":          patID,
-			"pat_label":       label,
-			"pat_user":        jx.GetStr(user, "login"),
-			"host":            host,
-			"membership_role": role,
-		}))
 	}
 
 	var ents []jx.M
@@ -136,6 +156,58 @@ func discoverPAT(ctx context.Context, pat jx.M, api *ghapi.Client, verbose bool)
 	}
 	Pats.Update(patID, jx.M{"last_synced_at": jx.NowISO()})
 	return &discovery{user: user, orgs: entries, enterprises: entEntries}, nil
+}
+
+// archiveMissingOrgs returns a PAT's archived orgs after a successful org
+// discovery: orgs it listed last time but GitHub no longer returns become
+// archived; archived orgs that are visible again are restored.
+func archiveMissingOrgs(pat jx.M, liveLogins []string, previous []jx.M) []jx.M {
+	patID := jx.Str(pat["id"])
+	live := jx.StrSet{}
+	for _, login := range liveLogins {
+		live.Add(login)
+	}
+	known := map[string]jx.M{}
+	for _, o := range previous {
+		if jx.Str(o["pat_id"]) == patID {
+			known[jx.Str(o["login"])] = o
+		}
+	}
+	enterprises := jx.GetMap(pat, "org_enterprises")
+	archived := []jx.M{}
+	seen := jx.StrSet{}
+	for _, a := range jx.Maps(pat["archived_orgs"]) {
+		login := jx.Str(a["login"])
+		if login == "" || live.Has(login) || seen.Has(login) {
+			continue
+		}
+		seen.Add(login)
+		archived = append(archived, a)
+	}
+	now := jx.NowISO()
+	for _, login := range jx.Strings(pat["orgs"]) {
+		if live.Has(login) || seen.Has(login) {
+			continue
+		}
+		seen.Add(login)
+		prev := known[login]
+		enterprise := jx.Str(prev["enterprise"])
+		if enterprise == "" {
+			enterprise = jx.Str(enterprises[login])
+		}
+		if enterprise == "" {
+			enterprise = "Unknown"
+		}
+		archived = append(archived, jx.M{
+			"login":       login,
+			"avatar_url":  prev["avatar_url"],
+			"description": prev["description"],
+			"enterprise":  enterprise,
+			"archived_at": now,
+		})
+		printf("[APIManager] Organization '%s' is no longer accessible to PAT '%s'; keeping it as history", login, jx.Str(pat["label"]))
+	}
+	return archived
 }
 
 // recordOrgRoles looks up the PAT owner's role in each org and stores it on the
@@ -172,7 +244,8 @@ func (a *APIManager) OrgRole(org string) string {
 	return ""
 }
 
-// merge folds one PAT's discovery into the aggregate (first PAT wins). Caller holds mu.
+// merge folds one PAT's discovery into the aggregate (first PAT wins, a live
+// org replaces an archived one). Caller holds mu.
 func (a *APIManager) mergeLocked(patID string, d *discovery) {
 	if _, ok := a.discoveredUsers[patID]; !ok {
 		a.userOrder = append(a.userOrder, patID)
@@ -180,18 +253,19 @@ func (a *APIManager) mergeLocked(patID string, d *discovery) {
 	a.discoveredUsers[patID] = d.user
 	for _, o := range d.orgs {
 		login := jx.Str(o["login"])
-		if _, ok := a.orgToPat[login]; !ok {
-			a.orgToPat[login] = patID
-		}
-		dup := false
-		for _, existing := range a.allOrgs {
+		index := -1
+		for i, existing := range a.allOrgs {
 			if jx.Str(existing["login"]) == login {
-				dup = true
+				index = i
 				break
 			}
 		}
-		if !dup {
+		if index < 0 {
 			a.allOrgs = append(a.allOrgs, o)
+			a.orgToPat[login] = jx.Str(o["pat_id"])
+		} else if jx.Truthy(a.allOrgs[index]["archived"]) && !jx.Truthy(o["archived"]) {
+			a.allOrgs[index] = o
+			a.orgToPat[login] = jx.Str(o["pat_id"])
 		}
 	}
 	for _, e := range d.enterprises {
@@ -221,6 +295,15 @@ func (a *APIManager) rebuildLocked(ctx context.Context) {
 	a.rebuildMu.Lock()
 	defer a.rebuildMu.Unlock()
 
+	a.mu.RLock()
+	previousOrgs := append([]jx.M(nil), a.allOrgs...)
+	previousUsers := make(map[string]jx.M, len(a.discoveredUsers))
+	for k, v := range a.discoveredUsers {
+		previousUsers[k] = v
+	}
+	previousEnterprises := append([]jx.M(nil), a.allEnterprises...)
+	a.mu.RUnlock()
+
 	pats := Pats.GetAll()
 	instances := map[string]*ghapi.Client{}
 	order := []string{}
@@ -234,11 +317,27 @@ func (a *APIManager) rebuildLocked(ctx context.Context) {
 		api := ghapi.New(jx.Str(pat["token"]), githost.APIBase(host))
 		instances[patID] = api
 		order = append(order, patID)
-		d, err := discoverPAT(ctx, pat, api, true)
+		d, err := discoverPAT(ctx, pat, api, previousOrgs, true)
 		if err != nil {
 			printf("[APIManager] Failed to discover for PAT '%s': %T: %v", jx.Str(pat["label"]), err, err)
 			CredRecordFailure(patID, err)
-			continue
+			user, ok := previousUsers[patID]
+			if !ok {
+				continue
+			}
+			// Keep what this PAT discovered last time instead of dropping its orgs
+			printf("[APIManager] PAT '%s' keeps its previously discovered orgs and enterprises", jx.Str(pat["label"]))
+			d = &discovery{user: user}
+			for _, o := range previousOrgs {
+				if jx.Str(o["pat_id"]) == patID {
+					d.orgs = append(d.orgs, o)
+				}
+			}
+			for _, e := range previousEnterprises {
+				if jx.Str(e["pat_id"]) == patID {
+					d.enterprises = append(d.enterprises, e)
+				}
+			}
 		}
 		fresh.mergeLocked(patID, d)
 	}
@@ -251,7 +350,20 @@ func (a *APIManager) rebuildLocked(ctx context.Context) {
 	a.discoveredUsers = fresh.discoveredUsers
 	a.userOrder = fresh.userOrder
 	a.allEnterprises = fresh.allEnterprises
+	a.lastRebuild = time.Now()
 	a.mu.Unlock()
+}
+
+// Refresh rediscovers orgs unless a rebuild finished within maxAge, so a sync
+// archives deleted orgs instead of failing on them.
+func (a *APIManager) Refresh(ctx context.Context, maxAge time.Duration) {
+	a.mu.RLock()
+	last := a.lastRebuild
+	a.mu.RUnlock()
+	if !last.IsZero() && time.Since(last) < maxAge {
+		return
+	}
+	a.rebuildLocked(ctx)
 }
 
 // Discovery recovery: a PAT whose discovery failed only because GitHub could
@@ -330,7 +442,7 @@ func (a *APIManager) AddAndDiscover(ctx context.Context, patID string) (jx.M, er
 	if _, err := api.DiscoverUser(ctx); err != nil {
 		return nil, fmt.Errorf("Invalid token: could not authenticate with %s", host)
 	}
-	d, err := discoverPAT(ctx, pat, api, false)
+	d, err := discoverPAT(ctx, pat, api, a.AllOrgs(), false)
 	if err != nil {
 		return nil, fmt.Errorf("Invalid token: could not authenticate with %s", host)
 	}
@@ -446,7 +558,7 @@ func (a *APIManager) EnterprisePseudoOrgs() []jx.M {
 	defer a.mu.RUnlock()
 	perPat := map[string]int{}
 	for _, o := range a.allOrgs {
-		if id := jx.Str(o["pat_id"]); id != "" {
+		if id := jx.Str(o["pat_id"]); id != "" && !jx.Truthy(o["archived"]) {
 			perPat[id]++
 		}
 	}
@@ -528,7 +640,7 @@ func (a *APIManager) DiscoveredLogins() []string {
 	return out
 }
 
-// AllOrgLogins returns all discovered org logins.
+// AllOrgLogins returns all discovered org logins, archived ones included.
 func (a *APIManager) AllOrgLogins() []string {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
@@ -537,6 +649,51 @@ func (a *APIManager) AllOrgLogins() []string {
 		out = append(out, jx.Str(o["login"]))
 	}
 	return out
+}
+
+// LiveOrgs returns the orgs the PATs can still access — the ones a sync refreshes.
+func (a *APIManager) LiveOrgs() []jx.M {
+	out := []jx.M{}
+	for _, o := range a.AllOrgs() {
+		if !jx.Truthy(o["archived"]) {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// LiveOrgLogins returns the logins of LiveOrgs.
+func (a *APIManager) LiveOrgLogins() []string {
+	out := []string{}
+	for _, o := range a.LiveOrgs() {
+		out = append(out, jx.Str(o["login"]))
+	}
+	return out
+}
+
+// ArchivedOrgLogins returns orgs no longer accessible whose data is kept as history.
+func (a *APIManager) ArchivedOrgLogins() []string {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	out := []string{}
+	for _, o := range a.allOrgs {
+		if jx.Truthy(o["archived"]) {
+			out = append(out, jx.Str(o["login"]))
+		}
+	}
+	return out
+}
+
+// IsOrgArchived reports whether org is an archived (history-only) org.
+func (a *APIManager) IsOrgArchived(org string) bool {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	for _, o := range a.allOrgs {
+		if jx.Str(o["login"]) == org {
+			return jx.Truthy(o["archived"])
+		}
+	}
+	return false
 }
 
 // HasInstances reports whether any client exists.

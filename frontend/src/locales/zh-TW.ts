@@ -53,6 +53,8 @@ export const zh_TW = {
   "ccDash.downloadDemoDisabled": "示範模式下無法使用：報告包含真實使用者名稱",
   "sidebar.noOrgs": "未發現組織",
   "sidebar.noCopilot": "無 Copilot",
+  "sidebar.archived": "已封存",
+  "sidebar.archivedHint": "已無法存取；顯示最後一次成功同步的資料",
   "sort.name": "名稱",
   "sort.seats": "總席位",
   "sort.active": "活躍席位",

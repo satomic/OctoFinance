@@ -41,7 +41,7 @@ func ListBillingEntities() []jx.M {
 		}
 		out = append(out, jx.M{"entity_type": "enterprise", "entity_name": e["slug"], "label": label})
 	}
-	for _, o := range APIs.AllOrgs() {
+	for _, o := range APIs.LiveOrgs() {
 		out = append(out, jx.M{"entity_type": "organization", "entity_name": o["login"], "label": o["login"]})
 	}
 	return out
@@ -115,13 +115,16 @@ func ResolveEntityForUser(login, preferredOrg string) jx.M {
 	if len(enterprises) > 0 {
 		return jx.M{"entity_type": "enterprise", "entity_name": enterprises[0]["slug"]}
 	}
+	liveOrgs := APIs.LiveOrgLogins()
 	for _, org := range candidates {
-		if _, ok := allOrgs[org]; ok {
-			return jx.M{"entity_type": "organization", "entity_name": org}
+		for _, live := range liveOrgs {
+			if live == org {
+				return jx.M{"entity_type": "organization", "entity_name": org}
+			}
 		}
 	}
-	if len(orgList) > 0 {
-		return jx.M{"entity_type": "organization", "entity_name": orgList[0]["login"]}
+	if len(liveOrgs) > 0 {
+		return jx.M{"entity_type": "organization", "entity_name": liveOrgs[0]}
 	}
 	return nil
 }

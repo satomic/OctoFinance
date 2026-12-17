@@ -95,7 +95,12 @@ export function OrgSelector() {
                   className="org-avatar"
                 />
                 <div className="org-info">
-                  <div className="org-name">{org.login}</div>
+                  <div className="org-name">
+                    {org.login}
+                    {org.archived && (
+                      <span className="org-meta muted" title={t("sidebar.archivedHint")}> ({t("sidebar.archived")})</span>
+                    )}
+                  </div>
                   {org.has_copilot ? (
                     <div className="org-meta">
                       {org.plan_type} &middot; {org.total_seats} seats &middot; {org.active_seats} active

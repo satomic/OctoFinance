@@ -524,6 +524,10 @@ func fetchStep(summary SyncSummary, api *ghapi.Client, logFn LogFn, scope, role,
 func (dc *DataCollector) SyncOrg(ctx context.Context, org string, logFn LogFn) SyncSummary {
 	summary := newSummary(org)
 	logFn.log("info", fmt.Sprintf("Syncing %s...", org))
+	if APIs.IsOrgArchived(org) {
+		logFn.log("info", fmt.Sprintf("  %s: archived (no longer accessible), keeping its data as history", org))
+		return summary
+	}
 	api := APIs.APIForOrg(org)
 	role := APIs.OrgRole(org)
 	if api == nil {
@@ -988,7 +992,7 @@ func (dc *DataCollector) syncBudgets(ctx context.Context, enterprises []jx.M, lo
 // previous snapshot instead of erasing it (Python _sync_org_owners).
 func (dc *DataCollector) syncOrgOwners(ctx context.Context, logFn LogFn) SyncSummary {
 	summary := newSummary("")
-	orgs := APIs.AllOrgs()
+	orgs := APIs.LiveOrgs()
 	if len(orgs) == 0 {
 		return summary
 	}
@@ -1076,10 +1080,28 @@ func (dc *DataCollector) syncOrgOwners(ctx context.Context, logFn LogFn) SyncSum
 	return summary
 }
 
-// SyncAll syncs every discovered org, then enterprise data.
-func (dc *DataCollector) SyncAll(ctx context.Context, logFn LogFn) []SyncSummary {
-	orgs := APIs.AllOrgLogins()
+// SyncAll syncs every live org, then enterprise data. refreshOrgs rediscovers
+// the PATs' orgs first, so a deleted org is archived (kept as history, no
+// longer synced) instead of failing.
+func (dc *DataCollector) SyncAll(ctx context.Context, logFn LogFn, refreshOrgs bool) []SyncSummary {
+	if refreshOrgs {
+		before := jx.StrSet{}
+		for _, org := range APIs.ArchivedOrgLogins() {
+			before.Add(org)
+		}
+		APIs.Refresh(ctx, time.Minute)
+		for _, org := range APIs.ArchivedOrgLogins() {
+			if !before.Has(org) {
+				logFn.log("warning", fmt.Sprintf("Organization %s no longer exists or is no longer accessible; "+
+					"keeping its data as history and no longer syncing it", org))
+			}
+		}
+	}
+	orgs := APIs.LiveOrgLogins()
 	logFn.log("info", fmt.Sprintf("Starting sync for %d org(s): %s", len(orgs), strings.Join(orgs, ", ")))
+	if archived := APIs.ArchivedOrgLogins(); len(archived) > 0 {
+		logFn.log("info", fmt.Sprintf("Skipping %d archived org(s) kept as history: %s", len(archived), strings.Join(archived, ", ")))
+	}
 	results := []SyncSummary{}
 	for _, org := range orgs {
 		results = append(results, dc.SyncOrg(ctx, org, logFn))

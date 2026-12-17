@@ -76,7 +76,7 @@ def list_billing_entities() -> list[dict]:
     ]
     entities += [
         {"entity_type": "organization", "entity_name": o["login"], "label": o["login"]}
-        for o in api_manager.get_all_orgs()
+        for o in api_manager.get_live_orgs()
     ]
     return entities
 
@@ -147,11 +147,12 @@ def resolve_entity_for_user(login: str, preferred_org: str = "") -> dict | None:
     if enterprises:
         return {"entity_type": "enterprise", "entity_name": enterprises[0]["slug"]}
 
+    live_orgs = api_manager.get_live_org_logins()
     for org in candidates:
-        if org in all_orgs:
+        if org in live_orgs:
             return {"entity_type": "organization", "entity_name": org}
-    if all_orgs:
-        return {"entity_type": "organization", "entity_name": next(iter(all_orgs))}
+    if live_orgs:
+        return {"entity_type": "organization", "entity_name": live_orgs[0]}
     return None
 
 

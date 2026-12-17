@@ -386,6 +386,7 @@ func dataOrgs(c *Ctx) any {
 			"has_copilot": billingAny != nil,
 			"enterprise":  jx.GetOr(info, "enterprise", "Independent"),
 			"pat_user":    jx.GetOr(info, "pat_user", ""),
+			"archived":    jx.Truthy(info["archived"]),
 		}
 		if jx.Truthy(billingAny) {
 			org["plan_type"] = jx.GetOr(billing, "_detected_plan_type", "unknown")
