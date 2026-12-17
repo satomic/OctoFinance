@@ -1,6 +1,6 @@
 # OctoFinance — Feature Details & API Reference
 
-> Applies to **v2.3.1**.
+> Applies to **v2.3.2**.
 
 ## Copilot SDK Agentic AI (Core)
 
@@ -377,6 +377,8 @@ Scheduled syncs run unattended. Before this, a PAT that expired or lost a permis
 | `/api/data/fetch-csv` | POST | admin | Pull the detail usage + AI credit report CSVs from the GitHub billing reports API |
 | `/api/data/fetch-csv/status` | GET | admin | Whether a fetch is running, plus the last fetch result |
 | `/api/data/budgets-dashboard` | GET | admin | Budgets with consumed/remaining. Params: `enterprise`, `scope`, `search`, `live`, `period` |
+| `/api/data/budgets/{enterprise}/{budget_id}` | PATCH | admin | Edit an enterprise budget on GitHub (`budget_amount`, `prevent_further_usage`, `will_alert`, `alert_recipients`), then the synced copy; audited as `update_budget` |
+| `/api/data/budgets/{enterprise}/{budget_id}` | DELETE | admin | Delete an enterprise budget on GitHub and from the synced copy; audited as `delete_budget` |
 | `/api/data/cost-center-dashboard` | GET | admin | Cost centers, members, user mapping |
 | `/api/data/cost-center-report` | GET | admin | Per-cost-center report payload |
 | `/api/data/cost-center-unassigned-users` | GET | admin | Seat holders with no active cost center |

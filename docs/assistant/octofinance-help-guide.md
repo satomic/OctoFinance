@@ -164,7 +164,7 @@ Browse and call back on the same origin (`localhost`, `127.0.0.1` and a domain d
 
 | Action | What it does |
 |--------|-------------|
-| [Sync Data](#/toolbar/sync) | Refreshes API data: seats, billing, usage metrics, cost centers, budgets, Enterprise Teams. Not the CSVs |
+| [Sync Data](#/toolbar/sync) | Refreshes API data: seats, billing, usage metrics, cost centers, budgets, Enterprise Teams. Not the CSVs. It first re-reads each PAT's organizations: an organization that was deleted or is no longer accessible stays listed as **Archived** with its last synced data and is no longer synced (no errors) |
 | [Fetch CSV](#/toolbar/fetch-csv) | Requests, downloads and imports the AI credit and detailed usage CSV reports from GitHub |
 | [Upload CSV](#/toolbar/upload-csv) | Imports a CSV you exported from GitHub billing (type detected automatically) |
 | [Auto/scheduled sync](#/settings/sync) | API sync followed by CSV fetch |
@@ -192,12 +192,14 @@ Most tabs have filters (organization, cost center, enterprise team, user, date r
 - [Cost Centers](#/dashboard/costcenter): enterprise cost centers with members and resources (users, orgs, repos), active/archived filter, the user → cost center mapping (direct or via org/team). Per cost center: **AI Credit Cap** toggle, **Share** (public or password-protected report link), **Download Report** (standalone HTML). Expand a center to mark members as **Cost center owner**.
 - [Unassigned Users](#/dashboard/unassigned): Copilot seat holders that are in no active cost center; select users and a target center to bulk-assign them.
 - [Enterprise Teams](#/dashboard/entteams): teams, members, assigned orgs, matched seats, active users, usage and estimated cost, plus seat holders outside every team. Has its own Sync for rosters.
-- [Budgets](#/dashboard/budgets): enterprise budgets by scope with amount, consumed, remaining, percent and hard/soft limit.
-- [Audit Log](#/dashboard/auditlog): who changed what and when, as one readable sentence per change (e.g. "Turned off AI Credit Cap for cost center X"), grouped by day with a category tag and a red **Failed** badge on failures; filter by category, user, date and free text; click a row for its labeled details and the raw data. Covers sign-ins (including failed ones), SSO/PAT/sync/AI chat settings, manual syncs and CSV imports, report sharing, cost center owners and AI Credit Cap, unassigned-user assignment, org owner access and budget limit, member budgets set by owners, budget requests, approved/rejected recommendations, and every write made by AI Chat tools (tool, arguments, success, signed-in user). Secrets are never stored. Administrators only; regular users and owners cannot see it.
+- [Budgets](#/dashboard/budgets): enterprise budgets by scope with amount, consumed, remaining, percent and hard/soft limit. The **⋮** button at the right end of each row opens **Edit** (amount, hard limit, alerts and alert recipients) and **Delete** (asks for confirmation). Both change the budget on GitHub immediately; a GitHub error is shown in the dialog.
+- [Audit Log](#/dashboard/auditlog): who changed what and when, as one readable sentence per change (e.g. "Turned off AI Credit Cap for cost center X"), grouped by day with a category tag and a red **Failed** badge on failures; filter by category, user, date and free text; click a row for its labeled details and the raw data. Covers sign-ins (including failed ones), SSO/PAT/sync/AI chat settings, manual syncs and CSV imports, report sharing, cost center owners and AI Credit Cap, unassigned-user assignment, org owner access and budget limit, member budgets set by owners, budgets edited or deleted on the Budgets tab, budget requests, approved/rejected recommendations, and every write made by AI Chat tools (tool, arguments, success, signed-in user). Secrets are never stored. Administrators only; regular users and owners cannot see it.
 - [Org Owners](#/dashboard/orgowners): every organization with its owners (read from GitHub on each Sync Data), members, enterprise and organization AI credits budget. Per org: **Owners may set member budgets** (off by default). The global **Individual budgets cannot exceed the organization budget** switch (on by default) applies to all org owners. **Sync org owners** refreshes budgets and owners.
 - [Requests](#/dashboard/requests): **Review** and **History** of budget and cost center requests from users.
 
 ## How-to (administrator)
+
+**Edit or delete a budget**: [Budgets](#/dashboard/budgets) › **⋮** at the end of the row › **Edit** or **Delete**. A budget's scope cannot be changed; delete it and create a new one through the [AI Chat](#/chat).
 
 **Create or change cost centers, budgets, Enterprise Teams**: these writes are done through the [AI Chat](#/chat) (e.g. "create a cost center named Platform with users a, b"); the dashboards show the results. New cost centers get the AI Credit Cap enabled by default.
 

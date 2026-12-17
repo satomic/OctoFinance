@@ -35,6 +35,8 @@ func registerDataRoutes(r *Router) {
 	r.Handle("GET /api/data/cost-center-dashboard", dataCCDashboard)
 	r.Handle("GET /api/data/enterprise-teams-dashboard", dataEnterpriseTeamsDashboard)
 	r.Handle("GET /api/data/budgets-dashboard", dataBudgetsDashboard)
+	r.Handle("PATCH /api/data/budgets/{enterprise}/{budget_id}", dataUpdateBudget)
+	r.Handle("DELETE /api/data/budgets/{enterprise}/{budget_id}", dataDeleteBudget)
 }
 
 // ---------------------------------------------------------------------------

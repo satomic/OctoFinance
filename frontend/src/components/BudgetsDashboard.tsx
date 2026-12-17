@@ -6,6 +6,7 @@ import { useI18n } from "../contexts/I18nContext";
 import { useUIState } from "../contexts/UIStateContext";
 import { useBudgetsDashboard, useDatasetSync } from "../hooks/useData";
 import { SortTh } from "./SortTh";
+import { BudgetDeleteModal, BudgetEditModal, BudgetRowMenu } from "./BudgetActions";
 import { useSortableRows } from "../hooks/useSortableRows";
 import type { Budget } from "../types";
 
@@ -53,6 +54,14 @@ export function BudgetsDashboard({ refreshKey }: Props) {
     (SCOPE_LABEL_KEYS as readonly string[]).includes(s)
       ? t(`budgetsDash.scope.${s}` as Parameters<typeof t>[0])
       : s;
+
+  const [editing, setEditing] = useState<Budget | null>(null);
+  const [deleting, setDeleting] = useState<Budget | null>(null);
+  const afterChange = useCallback(() => {
+    setEditing(null);
+    setDeleting(null);
+    refetch(data?.live ?? false);
+  }, [refetch, data?.live]);
 
   const budgetSorter = useSortableRows<Budget>(data?.budgets ?? [], {
     skus: (b) => b.skus.join(", "),
@@ -222,6 +231,7 @@ export function BudgetsDashboard({ refreshKey }: Props) {
                   <SortTh label={t("budgetsDash.colRemaining")} sortKey="remaining_amount" sorter={budgetSorter} className="cc-th cc-th-num" />
                   <SortTh label={t("budgetsDash.colHardLimit")} sortKey="prevent_further_usage" sorter={budgetSorter} className="cc-th" />
                   <SortTh label={t("budgetsDash.colAlerting")} sortKey="will_alert" sorter={budgetSorter} className="cc-th" />
+                  <th className="cc-th row-menu-col" aria-label={t("budgetsDash.colActions")} />
                 </tr>
               </thead>
               <tbody>
@@ -268,6 +278,9 @@ export function BudgetsDashboard({ refreshKey }: Props) {
                           </span>
                         : <span className="dash-badge dash-badge-muted">{t("budgetsDash.off")}</span>}
                     </td>
+                    <td className="cc-td row-menu-col">
+                      <BudgetRowMenu budget={b} onEdit={setEditing} onDelete={setDeleting} />
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -275,6 +288,25 @@ export function BudgetsDashboard({ refreshKey }: Props) {
           </div>
         </div>
       </div>
+
+      {editing && (
+        <BudgetEditModal
+          enterprise={data.selected_enterprise}
+          budget={editing}
+          scopeLabel={scopeLabel}
+          onClose={() => setEditing(null)}
+          onSaved={afterChange}
+        />
+      )}
+      {deleting && (
+        <BudgetDeleteModal
+          enterprise={data.selected_enterprise}
+          budget={deleting}
+          scopeLabel={scopeLabel}
+          onClose={() => setDeleting(null)}
+          onDeleted={afterChange}
+        />
+      )}
     </div>
   );
 }

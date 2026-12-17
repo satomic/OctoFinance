@@ -1,10 +1,10 @@
 # OctoFinance Complete User Guide
 
-Applies to **v2.3.1**. [简体中文](USER_GUIDE_CN.md)
+Applies to **v2.3.2**. [简体中文](USER_GUIDE_CN.md)
 
 OctoFinance brings GitHub Copilot seats, adoption, AI credits, billing and budgets into one workspace, with an AI assistant for analysis and operational tasks. This guide is organized around the three user roles.
 
-All screenshots use the **English interface and light theme**. Both language editions reuse the same images. A few older screenshots still show an earlier release, so tab counts and control positions may differ slightly from v2.3.1. Screenshots of role views and of tables that would otherwise contain real accounts use illustrative logins such as `alex-demo`; they are not actual users, budgets or grants.
+All screenshots use the **English interface and light theme**. Both language editions reuse the same images. A few older screenshots still show an earlier release, so tab counts and control positions may differ slightly from v2.3.2. Screenshots of role views and of tables that would otherwise contain real accounts use illustrative logins such as `alex-demo`; they are not actual users, budgets or grants.
 
 **Contents**
 
@@ -335,6 +335,8 @@ Filter enterprise budgets by scope and search. Review amount, consumed, remainin
 | `cost_center` | One shared center budget |
 | `multi_user_cost_center` | The same personal budget rule for each member of the center |
 | Enterprise, organization, repository and others | The scope returned by GitHub |
+
+Each row ends with a **⋮** menu: **Edit** changes the amount, hard limit, alerts and alert recipients; **Delete** removes the budget after a confirmation. Both apply to GitHub immediately, show GitHub's error in the dialog when it refuses, and are recorded in the Audit Log. The scope cannot be edited.
 
 AI tools support creation, updates, deletion and batch individual budgets; individual budgets can also be provisioned through request approvals. Specify scope, target, amount and hard limit. Updating an existing budget does not directly change its scope; evaluate overlapping rules before changing scope through new budgets.
 

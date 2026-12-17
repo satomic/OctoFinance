@@ -27,6 +27,7 @@ const CATEGORY_BY_ACTION: Record<string, AuditCategory> = {
   set_cost_center_share: "costCenter", delete_cost_center_share: "costCenter", set_cost_center_owner: "costCenter",
   set_cost_center_ai_credit_pool: "costCenter", assign_cost_center_users: "costCenter", owner_set_individual_budget: "costCenter",
   set_org_owner_budget_access: "orgOwner", set_org_owner_budget_limit: "orgOwner", org_owner_set_individual_budget: "orgOwner",
+  update_budget: "budget", delete_budget: "budget",
   execute_recommendation: "ai", approve_recommendation: "ai", reject_recommendation: "ai",
   batch_remove_seats: "ai", ai_tool_write: "ai",
 };
@@ -53,7 +54,11 @@ export function isFailure(entry: AuditEntry): boolean {
  * The locale key of the sentence for an entry, plus its placeholder values.
  * Template keys live under "auditLog.act.*"; unknown actions fall back to a humanized code.
  */
-export function describe(entry: AuditEntry, money: (value: number) => string): { key: string | null; params: Record<string, string> } {
+export function describe(
+  entry: AuditEntry,
+  money: (value: number) => string,
+  scopeLabel: (scope: string) => string = (scope) => scope,
+): { key: string | null; params: Record<string, string> } {
   const on = entry.enabled === true || entry.ai_credit_pool_enabled === true;
   const cc = str(entry.cost_center_name) || shortId(entry.cost_center_id);
   const amount = typeof entry.amount === "number" ? money(entry.amount) : str(entry.amount);
@@ -70,6 +75,7 @@ export function describe(entry: AuditEntry, money: (value: number) => string): {
     count: str(Array.isArray(entry.users) ? entry.users.length : Array.isArray(entry.usernames) ? entry.usernames.length : ""),
     tool: humanize(str(entry.tool)),
     range: range ? `${range.start ?? ""} ~ ${range.end ?? ""}` : "",
+    target: [entry.scope ? scopeLabel(str(entry.scope)) : "", str(entry.entity_name)].filter(Boolean).join(" / ") || shortId(entry.budget_id),
   };
   const variant = (() => {
     switch (entry.action) {
@@ -96,7 +102,7 @@ export const KNOWN_TEMPLATES: Record<string, true> = Object.fromEntries([
   "set_cost_center_owner_on", "set_cost_center_owner_off", "set_cost_center_ai_credit_pool_on", "set_cost_center_ai_credit_pool_off",
   "assign_cost_center_users", "owner_set_individual_budget",
   "set_org_owner_budget_access_on", "set_org_owner_budget_access_off", "set_org_owner_budget_limit_on", "set_org_owner_budget_limit_off",
-  "org_owner_set_individual_budget",
+  "org_owner_set_individual_budget", "update_budget", "delete_budget",
   "budget_request_created", "budget_request_created_cc", "budget_request_approved", "budget_request_rejected",
   "budget_request_amount_updated", "budget_request_github_resync", "budget_request_withdrawn", "budget_request_deleted",
   "execute_recommendation", "approve_recommendation", "reject_recommendation", "batch_remove_seats", "ai_tool_write",

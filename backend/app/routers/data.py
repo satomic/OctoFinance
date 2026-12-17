@@ -2201,3 +2201,99 @@ async def get_budgets_dashboard(
         "scopes": all_scopes,
         "no_data": False,
     }
+
+
+class BudgetUpdateBody(BaseModel):
+    budget_amount: float | None = Field(default=None, ge=0)
+    prevent_further_usage: bool | None = None
+    will_alert: bool | None = None
+    alert_recipients: list[str] | None = None
+
+
+def _cached_budget(enterprise: str, budget_id: str) -> tuple[dict | None, dict | None]:
+    """The synced budgets snapshot of an enterprise and the budget in it (either may be None)."""
+    snapshot = data_collector.load_latest("budgets", enterprise)
+    if not isinstance(snapshot, dict):
+        return None, None
+    budget = next((b for b in snapshot.get("budgets") or [] if str(b.get("id")) == budget_id), None)
+    return snapshot, budget
+
+
+def _budget_error(result: dict | None, fallback: str) -> JSONResponse:
+    result = result or {}
+    response = result.get("response") if isinstance(result.get("response"), dict) else {}
+    message = response.get("message") or response.get("text") or result.get("error") or fallback
+    status = result.get("status_code")
+    return JSONResponse(
+        status_code=status if isinstance(status, int) and 400 <= status < 500 else 502,
+        content={"error": message, "status_code": status},
+    )
+
+
+def _audit_budget(action: str, request: Request, **fields) -> None:
+    audit_log.record(action, audit_log.actor_of(request), **{k: v for k, v in fields.items() if v is not None})
+
+
+@router.patch("/data/budgets/{enterprise}/{budget_id}")
+async def update_enterprise_budget(enterprise: str, budget_id: str, body: BudgetUpdateBody, request: Request):
+    """Edit one enterprise budget's amount, hard limit and alerting on GitHub, then the cached copy."""
+    snapshot, cached = _cached_budget(enterprise, budget_id)
+    payload: dict = {}
+    if body.budget_amount is not None:
+        payload["budget_amount"] = body.budget_amount
+    if body.prevent_further_usage is not None:
+        payload["prevent_further_usage"] = body.prevent_further_usage
+    if body.will_alert is not None or body.alert_recipients is not None:
+        current = (cached or {}).get("budget_alerting") or {}
+        recipients = body.alert_recipients if body.alert_recipients is not None else current.get("alert_recipients", [])
+        payload["budget_alerting"] = {
+            "will_alert": body.will_alert if body.will_alert is not None else bool(current.get("will_alert")),
+            "alert_recipients": [r.strip() for r in recipients if r and r.strip()],
+        }
+    if not payload:
+        return JSONResponse(status_code=400, content={"error": "Nothing to update"})
+
+    api = api_manager.get_api_for_enterprise(enterprise)
+    if api is None:
+        return JSONResponse(status_code=404, content={"error": f"No API client for enterprise '{enterprise}'"})
+    result = await api.update_budget("enterprise", enterprise, budget_id, payload)
+    failed = not isinstance(result, dict) or "error" in result
+    _audit_budget(
+        "update_budget", request, enterprise=enterprise, budget_id=budget_id,
+        scope=(cached or {}).get("budget_scope", ""), entity_name=(cached or {}).get("budget_entity_name", ""),
+        amount=payload.get("budget_amount"), prevent_further_usage=payload.get("prevent_further_usage"),
+        alerting=payload.get("budget_alerting"), success=not failed,
+        error=(result or {}).get("error") if failed else None,
+    )
+    if failed:
+        return _budget_error(result, "Failed to update budget")
+
+    if snapshot is not None and cached is not None:
+        cached.update(payload)
+        data_collector._save_json("budgets", enterprise, snapshot)
+    return {"updated": True, "budget_id": budget_id}
+
+
+@router.delete("/data/budgets/{enterprise}/{budget_id}")
+async def delete_enterprise_budget(enterprise: str, budget_id: str, request: Request):
+    """Delete one enterprise budget on GitHub, then drop it from the cached copy."""
+    snapshot, cached = _cached_budget(enterprise, budget_id)
+    api = api_manager.get_api_for_enterprise(enterprise)
+    if api is None:
+        return JSONResponse(status_code=404, content={"error": f"No API client for enterprise '{enterprise}'"})
+    result = await api.delete_budget("enterprise", enterprise, budget_id)
+    failed = not isinstance(result, dict) or "error" in result
+    _audit_budget(
+        "delete_budget", request, enterprise=enterprise, budget_id=budget_id,
+        scope=(cached or {}).get("budget_scope", ""), entity_name=(cached or {}).get("budget_entity_name", ""),
+        amount=(cached or {}).get("budget_amount"), success=not failed,
+        error=(result or {}).get("error") if failed else None,
+    )
+    if failed:
+        return _budget_error(result, "Failed to delete budget")
+
+    if snapshot is not None:
+        snapshot["budgets"] = [b for b in snapshot.get("budgets") or [] if str(b.get("id")) != budget_id]
+        snapshot["total"] = len(snapshot["budgets"])
+        data_collector._save_json("budgets", enterprise, snapshot)
+    return {"deleted": True, "budget_id": budget_id}

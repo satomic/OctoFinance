@@ -1,6 +1,6 @@
 # OctoFinance 完整使用指南
 
-适用版本：**v2.3.1**。[English](USER_GUIDE_EN.md)
+适用版本：**v2.3.2**。[English](USER_GUIDE_EN.md)
 
 OctoFinance 用于集中查看 GitHub Copilot 席位、采用情况、AI credits、账单与预算，并通过 AI 对话辅助成本治理。本指南按三个角色介绍功能；英文界面标签保留在操作步骤中，方便对照截图。
 
@@ -335,6 +335,8 @@ GitHub 用量没有原生企业团队字段，系统按登录名关联。用户�
 | `cost_center` | 中心共享预算 |
 | `multi_user_cost_center` | 中心各成员适用相同的个人预算规则 |
 | 企业、组织、仓库等 | 按 GitHub 返回的对应范围展示 |
+
+每行末尾的 **⋮** 菜单提供 **Edit**（修改金额、hard limit、提醒及提醒接收人）和 **Delete**（确认后删除）。两者都会立即写入 GitHub；GitHub 拒绝时在对话框中显示其错误信息，并记入审计日志。scope 不可编辑。
 
 创建、修改、删除及批量个人预算可通过 AI 工具操作，个人预算也可经申请审批设置。明确 scope、目标、金额和 hard limit。更新不用于直接改变 scope；变更范围前评估新旧规则。
 

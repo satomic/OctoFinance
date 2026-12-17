@@ -17,6 +17,7 @@ interface AuditResponse {
 }
 
 const PAGE_SIZE = 100;
+const BUDGET_SCOPES = ["enterprise", "organization", "repository", "cost_center", "multi_user_customer", "user"];
 
 /** Administrator page: who changed what, as readable sentences. Reads /api/data/audit-log. */
 export function AuditLogDashboard({ refreshKey }: Props) {
@@ -69,8 +70,10 @@ export function AuditLogDashboard({ refreshKey }: Props) {
   const dayLabel = (date: Date) => date.toLocaleDateString(lang, { year: "numeric", month: "long", day: "numeric", weekday: "short" });
 
   // Fill a sentence template, showing placeholder values in bold.
+  const budgetScopeLabel = (scope: string) =>
+    BUDGET_SCOPES.includes(scope) ? tr(`budgetsDash.scope.${scope}`) : scope;
   const sentence = (entry: AuditEntry): ReactNode => {
-    const { key, params } = describe(entry, money);
+    const { key, params } = describe(entry, money, budgetScopeLabel);
     if (!key) return humanize(entry.action);
     return tr(key).split(/(\{\w+\})/).map((part, index) => {
       const name = part.match(/^\{(\w+)\}$/)?.[1];
