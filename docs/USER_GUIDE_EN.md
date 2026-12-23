@@ -435,6 +435,8 @@ Input, Output & Cache provides four totals and trends, with model and member det
 
 Only authorized center data is accessible. A billing-scope ambiguity warning means some records cannot be attributed reliably. Ask an administrator to reconcile scope instead of treating the displayed result as a complete bill.
 
+**Download AI credits CSV** saves the rows behind the view (one per user, day and model, in GitHub's report format) for the selected period. It contains only the authorized center.
+
 ### 2.4 Member Individual Budgets
 
 | Condition | Behavior |
@@ -487,6 +489,10 @@ Owners (`admin` role) of each GitHub organization are read on every **Sync Data*
 ![Org Owners tab with the budget limit options and per-organization access](../images/budget_limit_admin_en.png)
 
 The org owner then selects `Organization owner: <org> (<enterprise>)` in the same role selector used for cost centers. The view shows the organization budget, an **Organization usage** tab with a scope switch (**Billed to this org**, matching the bill and the org budget, or **All usage by members**, whichever org is billed), and a **Settings** tab with member individual budgets. The **Maximum** column shows each member's limit. Saving re-checks the owner role, the member's org membership, the organization budget and, when it counts, the cost center credit pool on GitHub. A member's individual budget is shared across the enterprise, so another owner or an administrator may change it later; the latest save applies.
+
+In **Organization usage**, **Download AI credits CSV** saves one row per user, day and model for the selected period and scope. With **All usage by members** it also contains rows billed to other organizations, without their repository names. The data comes from the report the administrator fetched for the whole enterprise.
+
+![Organization owner usage with the Download AI credits CSV button](../images/owner_ai_credits_download_en.png)
 
 ![Organization owner view: organization budget and all usage by members](../images/org_owner_usage_en.png)
 

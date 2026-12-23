@@ -3,12 +3,19 @@
 from datetime import datetime, timezone
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..services.api_manager import api_manager
 from ..services.budget_provisioner import AI_CREDITS_SKU, BUDGET_TYPE, SCOPE_USER, _normalize, cached_budgets
-from ..services.csv_store import CSV_TYPE_AI, CSV_TYPE_USAGE, load_all_csv_records
+from ..services.csv_store import (
+    CSV_TYPE_AI,
+    CSV_TYPE_USAGE,
+    csv_columns,
+    export_csv,
+    export_headers,
+    load_all_csv_records,
+)
 from ..services.data_collector import data_collector
 from ..services.org_owners import (
     LIMIT_ORG_AND_POOL,
@@ -23,7 +30,7 @@ from ..services.org_owners import (
     set_org_enabled,
 )
 from ..services.report_generator import _build_ai_usage_section, _build_usage_section
-from .cost_center_owner import current_user, individual_credit_budgets, live_center
+from .cost_center_owner import current_user, individual_credit_budgets, live_center, lowercase_logins
 from .data import _append_audit_log
 from .me import resolve_period
 
@@ -146,8 +153,12 @@ def scoped_org_records(records: list[dict], enterprise: str, org: str, start: st
         day = record.get("date", "")
         if (start and day < start) or (end and day > end):
             continue
-        result.append({**record, "username": record.get("username", "").lower()})
+        result.append(record)
     return result
+
+
+def _member_logins(snapshot: dict) -> set[str]:
+    return {member.get("login", "").lower() for member in snapshot.get("members", []) if member.get("login")}
 
 
 # ---------------------------------------------------------------------------
@@ -225,10 +236,7 @@ async def org_owner_dashboard(request: Request, org: str, period: str = "all", s
     settings = load_settings()
     mode, start, end = resolve_period(period, "", "")
     usage_scope = "members" if scope == "members" else "billed"
-    member_logins = (
-        {member.get("login", "").lower() for member in snapshot.get("members", []) if member.get("login")}
-        if usage_scope == "members" else None
-    )
+    member_logins = _member_logins(snapshot) if usage_scope == "members" else None
     budget_status = "live"
     checked_at = None
     try:
@@ -270,8 +278,8 @@ async def org_owner_dashboard(request: Request, org: str, period: str = "all", s
         "synced_at": snapshot.get("synced_at"),
         "period": {"mode": mode, "start": start, "end": end},
         "usage_scope": usage_scope,
-        "ai_usage": _build_ai_usage_section(scoped_org_records(load_all_csv_records(CSV_TYPE_AI), enterprise, org, start, end, member_logins)),
-        "usage": _build_usage_section(scoped_org_records(load_all_csv_records(CSV_TYPE_USAGE), enterprise, org, start, end, member_logins)),
+        "ai_usage": _build_ai_usage_section(lowercase_logins(scoped_org_records(load_all_csv_records(CSV_TYPE_AI), enterprise, org, start, end, member_logins))),
+        "usage": _build_usage_section(lowercase_logins(scoped_org_records(load_all_csv_records(CSV_TYPE_USAGE), enterprise, org, start, end, member_logins))),
         "org_budgets": [_normalize(budget, "enterprise", enterprise) for budget in matched_org_budgets],
         "member_budget_limit": limit_mode,
         "budget_status": budget_status,
@@ -279,6 +287,25 @@ async def org_owner_dashboard(request: Request, org: str, period: str = "all", s
         "budget_read_only_reason": read_only_reason,
         "user_budgets": user_budgets,
     }
+
+
+@router.get("/me/owned-org/ai-credits.csv")
+async def download_org_ai_credits(request: Request, org: str, period: str = "all", scope: str = "billed"):
+    """The AI credit rows behind the org owner view, in GitHub's report format."""
+    _, entry = require_org_owner(request, org)
+    org, enterprise = entry["org"], entry["enterprise"]
+    _, start, end = resolve_period(period, "", "")
+    members = _member_logins(org_snapshot(org) or {}) if scope == "members" else None
+    records = scoped_org_records(load_all_csv_records(CSV_TYPE_AI), enterprise, org, start, end, members)
+    # Usage billed to other orgs may name repositories this owner cannot see.
+    records = [
+        record if str(record.get("organization") or "").lower() == org.lower() else {**record, "repository": ""}
+        for record in records
+    ]
+    if not records:
+        raise _code(404, "no_usage_data")
+    name = ["ai-credits", org, *(["all-member-usage"] if members is not None else [])]
+    return Response(export_csv(csv_columns(CSV_TYPE_AI), records), media_type="text/csv; charset=utf-8", headers=export_headers(name, records))
 
 
 @router.put("/me/owned-org/user-budget")

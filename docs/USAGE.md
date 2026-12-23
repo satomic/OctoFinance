@@ -102,6 +102,8 @@ The **Cost center usage** view shows the current credit pool, consumed and remai
 
 **AI Credit Cap is read-only for owners.** Only administrators can change it. Owners can still review consumption when the cap is disabled.
 
+**Download AI credits CSV** exports the rows behind the view for the selected period; see [Download AI credits](#download-ai-credits).
+
 ### Manage member budgets
 
 1. Open **Settings** in the selected cost center view.
@@ -129,6 +131,17 @@ Organization owners are the GitHub owners (`admin` role) of each organization, r
 ![Org Owners tab with the three budget limit options and the per-organization switch](../images/budget_limit_admin_en.png)
 
 The owner then picks `Organization owner: <org> (<enterprise>)` in the role selector. The view shows the organization budget and two tabs: **Organization usage** (models, members, Input, Output & Cache; switch between **Billed to this org**, which counts only usage GitHub bills to the org and matches the org budget, and **All usage by members**, which counts everything the org's current members used regardless of which org is billed) and **Settings** (member individual budgets, edited the same way as for cost center owners). Budgets are read-only while the org has no AI credits budget. Before saving, the owner role, the member's org membership, the organization budget and, when it counts, the cost center credit pool are checked again on GitHub. The **Maximum** column shows each member's limit and how it is made up. A member has one individual budget across the enterprise, so other owners or administrators may also change it; the latest save applies.
+
+### Download AI credits
+
+In the usage tab, organization owners and cost center owners can select **Download AI credits CSV**. The administrator fetches the report for the whole enterprise once (with every scheduled sync, or through **Fetch CSV** / **Upload CSV**); each owner then gets only the rows of their own organization or cost center, without needing any GitHub billing permission.
+
+![Organization owner usage with the Download AI credits CSV button](../images/owner_ai_credits_download_en.png)
+
+- One row per user, day and model, with the same columns as GitHub's AI credit report. The file opens directly in Excel.
+- It follows the selected period (All Time / Current Month) and, for organization owners, the usage scope. With **All usage by members**, rows billed to other organizations are included, but their repository names are left out.
+- Access is checked again on every download. The button is disabled when there is no data, and in demo mode because the file contains real user names.
+- Do not import a downloaded file again with **Upload CSV**: it holds one organization or cost center only, and an import replaces whole days.
 
 ![Organization owner view with the organization budget and usage of all members](../images/org_owner_usage_en.png)
 

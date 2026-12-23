@@ -132,7 +132,7 @@ export function OwnerOrgDashboard({ org, period }: Props) {
             </div>
             <span className="cc-owner-setting-description">{t(scope === "billed" ? "orgOwner.scopeBilledHint" : "orgOwner.scopeMembersHint")}</span>
           </div>
-          <OwnerUsageSections aiUsage={data.ai_usage} usage={data.usage} memberCount={data.member_count} avatars={avatars} noUsageText={t("orgOwner.noUsage")} />
+          <OwnerUsageSections aiUsage={data.ai_usage} usage={data.usage} memberCount={data.member_count} avatars={avatars} noUsageText={t("orgOwner.noUsage")} downloadUrl={`/api/me/owned-org/ai-credits.csv?${new URLSearchParams({ org: org.org, period, scope })}`} />
         </>
       ) : (
         <>

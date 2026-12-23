@@ -125,6 +125,14 @@ enterprise-wide, so an org owner, a cost center owner and an administrator may
 all change the same member's budget; the latest write applies and each write is
 audited. Disabling an org removes the role on the next request.
 
+### Owner Report Downloads
+
+Organization and cost center owners can download the AI credit rows behind their
+view as CSV. The server applies the same ownership check and row filter as the
+view on every request; the client only chooses the organization or cost center,
+period and scope. In the *All usage by members* scope, repository names are
+removed from rows billed to other organizations.
+
 ### Deployment Notes
 
 - **`data/` is sensitive.** It holds admin credentials, PATs, the OAuth client secret, active sessions and billing data. Mount it as a private volume, restrict filesystem permissions, and never bake it into a container image or commit it.

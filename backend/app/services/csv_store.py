@@ -26,7 +26,9 @@ import csv
 import io
 import logging
 import math
+import re
 from pathlib import Path
+from urllib.parse import quote
 
 from .data_collector import data_collector
 
@@ -177,6 +179,35 @@ def load_all_csv_records(csv_type: str = CSV_TYPE_AI) -> list[dict]:
     """Load every stored record for the given CSV type."""
     ensure_migrated(csv_type)
     return _read_csv(latest_csv_path(csv_type))[1]
+
+
+def csv_columns(csv_type: str) -> list[str]:
+    """Column names of the stored CSV, in file order."""
+    path = latest_csv_path(csv_type)
+    if not path.exists():
+        return []
+    with open(path, encoding="utf-8-sig", newline="") as fh:
+        return next(csv.reader(fh), [])
+
+
+def export_csv(fieldnames: list[str], rows: list[dict]) -> bytes:
+    """Rows as a CSV document; the BOM makes Excel read non-ASCII names correctly."""
+    out = io.StringIO(newline="")
+    writer = csv.DictWriter(out, fieldnames=fieldnames, restval="", extrasaction="ignore")
+    writer.writeheader()
+    writer.writerows(rows)
+    return out.getvalue().encode("utf-8-sig")
+
+
+def export_headers(name_parts: list[str], rows: list[dict]) -> dict[str, str]:
+    """Download headers naming the file after its content and the days it covers."""
+    dates = sorted(row["date"] for row in rows if row.get("date"))
+    parts = [*name_parts, *([dates[0], dates[-1]] if dates else [])]
+    name = "_".join(re.sub(r"[^\w.-]+", "-", part).strip("-") for part in parts)
+    return {
+        "Content-Disposition": f"attachment; filename=\"ai-credits.csv\"; filename*=UTF-8''{quote(name)}.csv",
+        "Cache-Control": "no-store",
+    }
 
 
 def _dedup_key(csv_type: str, row: dict) -> str:

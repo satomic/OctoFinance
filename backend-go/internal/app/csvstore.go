@@ -1,13 +1,17 @@
 package app
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/csv"
 	"fmt"
 	"io"
 	"math"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -173,6 +177,10 @@ func readCSVFile(path string) ([]string, []CSVRecord) {
 }
 
 func writeCSVFile(path string, fields []string, rows []CSVRecord) error {
+	return jx.WriteFileAtomic(path, encodeCSV(fields, rows))
+}
+
+func encodeCSV(fields []string, rows []CSVRecord) []byte {
 	var buf bytes.Buffer
 	w := csv.NewWriter(&buf)
 	w.UseCRLF = true // Python's csv module default line terminator
@@ -185,7 +193,50 @@ func writeCSVFile(path string, fields []string, rows []CSVRecord) error {
 		_ = w.Write(rec)
 	}
 	w.Flush()
-	return jx.WriteFileAtomic(path, buf.Bytes())
+	return buf.Bytes()
+}
+
+// CSVColumns returns the column names of the stored CSV, in file order.
+func CSVColumns(csvType string) []string {
+	f, err := os.Open(LatestCSVPath(csvType))
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	line, _ := bufio.NewReader(f).ReadString('\n')
+	fields, _, _ := parseCSV(strings.NewReader(line))
+	return fields
+}
+
+var exportNameUnsafe = regexp.MustCompile(`[^\p{L}\p{N}_.-]+`)
+
+// SendCSVExport streams rows as a CSV download named after its content and the
+// days it covers. The BOM makes Excel read non-ASCII names correctly.
+func SendCSVExport(w http.ResponseWriter, nameParts []string, fields []string, rows []CSVRecord) {
+	first, last := "", ""
+	for _, r := range rows {
+		if d := r["date"]; d != "" {
+			if first == "" || d < first {
+				first = d
+			}
+			if d > last {
+				last = d
+			}
+		}
+	}
+	if first != "" {
+		nameParts = append(nameParts, first, last)
+	}
+	safe := make([]string, len(nameParts))
+	for i, part := range nameParts {
+		safe[i] = strings.Trim(exportNameUnsafe.ReplaceAllString(part, "-"), "-")
+	}
+	h := w.Header()
+	h.Set("Content-Type", "text/csv; charset=utf-8")
+	h.Set("Cache-Control", "no-store")
+	h.Set("Content-Disposition", `attachment; filename="ai-credits.csv"; filename*=UTF-8''`+url.PathEscape(strings.Join(safe, "_"))+".csv")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(append([]byte("\ufeff"), encodeCSV(fields, rows)...))
 }
 
 func unionFields(base, extra []string) []string {

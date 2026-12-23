@@ -122,7 +122,7 @@ export function OwnerCostCenterDashboard({ center, period }: Props) {
       {tab === "usage" ? (
         <>
           {data.ambiguous_billing_scope && <p className="settings-error" role="status">{t("ccOwner.ambiguous")}</p>}
-          <OwnerUsageSections aiUsage={data.ai_usage} usage={data.usage} memberCount={data.cost_center.member_count} avatars={avatars} noUsageText={t("ccOwner.noUsage")} />
+          <OwnerUsageSections aiUsage={data.ai_usage} usage={data.usage} memberCount={data.cost_center.member_count} avatars={avatars} noUsageText={t("ccOwner.noUsage")} downloadUrl={`/api/me/owned-cost-center/ai-credits.csv?${new URLSearchParams({ enterprise: center.enterprise, cost_center_id: center.id, period })}`} />
         </>
       ) : (
         <>

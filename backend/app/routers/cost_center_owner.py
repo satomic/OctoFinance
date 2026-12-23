@@ -2,13 +2,20 @@
 
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..services.api_manager import api_manager
 from ..services.budget_provisioner import AI_CREDITS_SKU, BUDGET_TYPE, SCOPE_USER, _normalize, cached_budgets
 from ..services.cost_center_owners import load_owners, owned_cost_centers, owner_logins, set_owner
-from ..services.csv_store import CSV_TYPE_AI, CSV_TYPE_USAGE, load_all_csv_records
+from ..services.csv_store import (
+    CSV_TYPE_AI,
+    CSV_TYPE_USAGE,
+    csv_columns,
+    export_csv,
+    export_headers,
+    load_all_csv_records,
+)
 from ..services.data_collector import data_collector
 from ..services.org_owners import LIMIT_ORG_AND_POOL, load_settings, member_budget_limit, seat_org_budget, seat_orgs
 from ..services.report_generator import _build_ai_usage_section, _build_usage_section
@@ -157,8 +164,13 @@ def scoped_records(records: list[dict], enterprise: str, center: dict, start: st
         day = record.get("date", "")
         if (start and day < start) or (end and day > end):
             continue
-        result.append({**record, "username": record.get("username", "").lower()})
+        result.append(record)
     return result, ambiguous
+
+
+def lowercase_logins(records: list[dict]) -> list[dict]:
+    """GitHub reports a login in varying case; the views group by the lowercase one."""
+    return [{**record, "username": record.get("username", "").lower()} for record in records]
 
 
 async def live_center(enterprise: str, cost_center_id: str) -> dict:
@@ -255,8 +267,8 @@ async def owner_dashboard(request: Request, enterprise: str, cost_center_id: str
         "enterprise": enterprise,
         "cost_center": center,
         "period": {"mode": mode, "start": start, "end": end},
-        "ai_usage": _build_ai_usage_section(ai_records),
-        "usage": _build_usage_section(usage_records),
+        "ai_usage": _build_ai_usage_section(lowercase_logins(ai_records)),
+        "usage": _build_usage_section(lowercase_logins(usage_records)),
         "ambiguous_billing_scope": ambiguous or usage_ambiguous,
         "credit_status": credit_status,
         "credit_error": credit_error,
@@ -266,6 +278,21 @@ async def owner_dashboard(request: Request, enterprise: str, cost_center_id: str
         "budget_read_only_reason": read_only_reason,
         "user_budgets": user_budgets,
     }
+
+
+@router.get("/me/owned-cost-center/ai-credits.csv")
+async def download_center_ai_credits(request: Request, enterprise: str, cost_center_id: str, period: str = "all"):
+    """The AI credit rows behind the cost center owner view, in GitHub's report format."""
+    require_owner(request, enterprise, cost_center_id)
+    center = get_center(enterprise, cost_center_id)
+    _, start, end = resolve_period(period, "", "")
+    records, _ = scoped_records(load_all_csv_records(CSV_TYPE_AI), enterprise, center, start, end)
+    if not records:
+        raise HTTPException(404, detail={"code": "no_usage_data"})
+    return Response(
+        export_csv(csv_columns(CSV_TYPE_AI), records), media_type="text/csv; charset=utf-8",
+        headers=export_headers(["ai-credits", center["name"]], records),
+    )
 
 
 @router.put("/me/owned-cost-center/user-budget")

@@ -5,6 +5,7 @@ package app
 
 import (
 	"context"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -23,6 +24,7 @@ func registerOrgOwnerRoutes(r *Router) {
 	r.Handle("PUT /api/data/org-owner-budget-limit", orgoUpdateLimit)
 	r.Handle("GET /api/me/owned-orgs", orgoMyOrgs)
 	r.Handle("GET /api/me/owned-org", orgoDashboard)
+	r.Handle("GET /api/me/owned-org/ai-credits.csv", orgoDownloadAICredits)
 	r.Handle("PUT /api/me/owned-org/user-budget", orgoSaveUserBudget)
 }
 
@@ -423,6 +425,7 @@ func orgoVerifyBudgetWrite(c *Ctx, org, login string) (jx.M, jx.M, *ccoHTTPError
 }
 
 // orgoScopedRecords keeps records billed to org, or, given members, every record of those users.
+// The rows are shared, callers must not modify them.
 func orgoScopedRecords(records []CSVRecord, enterprise, org, start, end string, members jx.StrSet) []CSVRecord {
 	result := []CSVRecord{}
 	for _, r := range records {
@@ -444,12 +447,7 @@ func orgoScopedRecords(records []CSVRecord, enterprise, org, start, end string, 
 		if (start != "" && day < start) || (end != "" && day > end) {
 			continue
 		}
-		rec := make(CSVRecord, len(r))
-		for k, v := range r {
-			rec[k] = v
-		}
-		rec["username"] = strings.ToLower(r["username"])
-		result = append(result, rec)
+		result = append(result, r)
 	}
 	return result
 }
@@ -603,12 +601,7 @@ func orgoDashboard(c *Ctx) any {
 	mode, start, end := ResolvePeriod(period, "", "")
 	var memberLogins jx.StrSet
 	if usageScope == "members" {
-		memberLogins = jx.StrSet{}
-		for _, m := range jx.GetMaps(snap, "members") {
-			if login := jx.Str(m["login"]); login != "" {
-				memberLogins.Add(strings.ToLower(login))
-			}
-		}
+		memberLogins = orgoMemberLogins(snap)
 	}
 	budgetStatus := "live"
 	var checkedAt any
@@ -668,8 +661,8 @@ func orgoDashboard(c *Ctx) any {
 		"synced_at":               snap["synced_at"],
 		"period":                  jx.M{"mode": mode, "start": start, "end": end},
 		"usage_scope":             usageScope,
-		"ai_usage":                BuildAIUsageSection(orgoScopedRecords(LoadAllCSVRecords(CSVTypeAI), enterprise, org, start, end, memberLogins)),
-		"usage":                   BuildUsageSection(orgoScopedRecords(LoadAllCSVRecords(CSVTypeUsage), enterprise, org, start, end, memberLogins)),
+		"ai_usage":                BuildAIUsageSection(lowercaseLogins(orgoScopedRecords(LoadAllCSVRecords(CSVTypeAI), enterprise, org, start, end, memberLogins))),
+		"usage":                   BuildUsageSection(lowercaseLogins(orgoScopedRecords(LoadAllCSVRecords(CSVTypeUsage), enterprise, org, start, end, memberLogins))),
 		"org_budgets":             orgoNormalize(matched, enterprise),
 		"member_budget_limit":     limitMode,
 		"budget_status":           budgetStatus,
@@ -677,6 +670,51 @@ func orgoDashboard(c *Ctx) any {
 		"budget_read_only_reason": readOnly,
 		"user_budgets":            userBudgets,
 	}
+}
+
+func orgoMemberLogins(snap jx.M) jx.StrSet {
+	logins := jx.StrSet{}
+	for _, m := range jx.GetMaps(snap, "members") {
+		if login := jx.Str(m["login"]); login != "" {
+			logins.Add(strings.ToLower(login))
+		}
+	}
+	return logins
+}
+
+// orgoDownloadAICredits serves the AI credit rows behind the org owner view, in GitHub's report format.
+func orgoDownloadAICredits(c *Ctx) any {
+	q := &ccoQuery{c: c}
+	rawOrg := q.required("org")
+	if r := q.result(); r != nil {
+		return r
+	}
+	_, entry, herr := orgoRequireOwner(c, rawOrg)
+	if herr != nil {
+		return herr.resp()
+	}
+	org, enterprise := jx.Str(entry["org"]), jx.Str(entry["enterprise"])
+	_, start, end := ResolvePeriod(c.Query("period", "all"), "", "")
+	name := []string{"ai-credits", org}
+	var members jx.StrSet
+	if c.Query("scope", "billed") == "members" {
+		members = orgoMemberLogins(OrgSnapshot(org))
+		name = append(name, "all-member-usage")
+	}
+	records := orgoScopedRecords(LoadAllCSVRecords(CSVTypeAI), enterprise, org, start, end, members)
+	if len(records) == 0 {
+		return orgoCode(404, "no_usage_data").resp()
+	}
+	for i, r := range records {
+		// Usage billed to other orgs may name repositories this owner cannot see.
+		if r["repository"] != "" && !strings.EqualFold(r["organization"], org) {
+			rec := maps.Clone(r)
+			rec["repository"] = ""
+			records[i] = rec
+		}
+	}
+	SendCSVExport(c.W, name, CSVColumns(CSVTypeAI), records)
+	return nil
 }
 
 func orgoSaveUserBudget(c *Ctx) any {

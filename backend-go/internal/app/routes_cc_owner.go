@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"maps"
 	"math"
 	"strconv"
 	"strings"
@@ -21,6 +22,7 @@ func registerCCOwnerRoutes(r *Router) {
 	r.Handle("PUT /api/data/cost-center-owner", ccoAssignOwner)
 	r.Handle("GET /api/me/owned-cost-centers", ccoMyOwnedCenters)
 	r.Handle("GET /api/me/owned-cost-center", ccoOwnerDashboard)
+	r.Handle("GET /api/me/owned-cost-center/ai-credits.csv", ccoDownloadAICredits)
 	r.Handle("PUT /api/me/owned-cost-center/user-budget", ccoSaveUserBudget)
 	r.Handle("PUT /api/me/owned-cost-center/settings", ccoUpdateSettings)
 }
@@ -343,6 +345,7 @@ func ccoIsMember(center jx.M, login string) bool {
 	return false
 }
 
+// ccoScopedRecords returns the shared CSV rows, callers must not modify them.
 func ccoScopedRecords(records []CSVRecord, enterprise string, center jx.M, start, end string) ([]CSVRecord, bool) {
 	centerName, nameIsStr := center["name"].(string)
 	matching := 0
@@ -382,14 +385,21 @@ func ccoScopedRecords(records []CSVRecord, enterprise string, center jx.M, start
 		if (start != "" && day < start) || (end != "" && day > end) {
 			continue
 		}
-		rec := make(CSVRecord, len(r)+1)
-		for k, v := range r {
-			rec[k] = v
-		}
-		rec["username"] = strings.ToLower(r["username"])
-		result = append(result, rec)
+		result = append(result, r)
 	}
 	return result, ambiguous
+}
+
+// lowercaseLogins copies the rows: GitHub reports a login in varying case and
+// the views group by the lowercase one.
+func lowercaseLogins(records []CSVRecord) []CSVRecord {
+	out := make([]CSVRecord, len(records))
+	for i, r := range records {
+		rec := maps.Clone(r)
+		rec["username"] = strings.ToLower(r["username"])
+		out[i] = rec
+	}
+	return out
 }
 
 func ccoLiveCenter(ctx context.Context, enterprise, costCenterID string) (jx.M, *ccoHTTPError) {
@@ -627,8 +637,8 @@ func ccoOwnerDashboard(c *Ctx) any {
 		"enterprise":              enterprise,
 		"cost_center":             center,
 		"period":                  jx.M{"mode": mode, "start": start, "end": end},
-		"ai_usage":                BuildAIUsageSection(aiRecords),
-		"usage":                   BuildUsageSection(usageRecords),
+		"ai_usage":                BuildAIUsageSection(lowercaseLogins(aiRecords)),
+		"usage":                   BuildUsageSection(lowercaseLogins(usageRecords)),
 		"ambiguous_billing_scope": ambiguous || usageAmbiguous,
 		"credit_status":           creditStatus,
 		"credit_error":            creditError,
@@ -638,6 +648,30 @@ func ccoOwnerDashboard(c *Ctx) any {
 		"budget_read_only_reason": readOnly,
 		"user_budgets":            userBudgets,
 	}
+}
+
+// ccoDownloadAICredits serves the AI credit rows behind the cost center owner view, in GitHub's report format.
+func ccoDownloadAICredits(c *Ctx) any {
+	q := &ccoQuery{c: c}
+	enterprise := q.required("enterprise")
+	costCenterID := q.required("cost_center_id")
+	if r := q.result(); r != nil {
+		return r
+	}
+	if _, herr := ccoRequireOwner(c, enterprise, costCenterID); herr != nil {
+		return herr.resp()
+	}
+	center, herr := ccoGetCenter(enterprise, costCenterID)
+	if herr != nil {
+		return herr.resp()
+	}
+	_, start, end := ResolvePeriod(c.Query("period", "all"), "", "")
+	records, _ := ccoScopedRecords(LoadAllCSVRecords(CSVTypeAI), enterprise, center, start, end)
+	if len(records) == 0 {
+		return ccoCode(404, "no_usage_data").resp()
+	}
+	SendCSVExport(c.W, []string{"ai-credits", jx.Str(center["name"])}, CSVColumns(CSVTypeAI), records)
+	return nil
 }
 
 // ccoMultipleOf mirrors pydantic-core's float multiple_of check (verified

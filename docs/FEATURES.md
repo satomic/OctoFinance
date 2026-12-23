@@ -248,6 +248,7 @@ Scheduled syncs run unattended. Before this, a PAT that expired or lost a permis
 - A global budget limit for the budgets owners set: no limit, the organization budget (**default**, organization owners only; the smallest one when several apply), or the organization budget plus the credit pool of the member's cost center (organization and cost center owners). The pool counts at $0.01 per credit and only while the center's AI Credit Cap is on
 - Org owners pick the organization in the same role selector as cost center owners. The view shows the org budget, usage with a scope switch (**Billed to this org**, which matches the bill and the org budget, or **All usage by members**, whichever org is billed), and a member budget editor
 - Every budget save re-checks on GitHub that the user is still an active org owner, the target an active member, and the org budget still exists and the limit, including the live credit pool when it counts, is not exceeded. Budgets are enterprise-level individual budgets; when several owners or administrators change the same member, the latest save applies
+- **Download AI credits CSV** in the organization owner and cost center owner views exports the rows behind the view (one per user, day and model, GitHub's report columns) for the selected period and scope. Rows billed to other organizations carry no repository name
 - Settings live in `data/org_owner_settings.json`; snapshots in `data/org_owners/{org}_latest.json`
 
 ## Audit Log
@@ -328,6 +329,8 @@ Scheduled syncs run unattended. Before this, a PAT that expired or lost a permis
 | `/api/me/cost-centers` | GET | any user | Selectable cost centers, flagged with current/inherited membership |
 | `/api/me/owned-orgs` | GET | any user | Organizations the user owns and an administrator enabled |
 | `/api/me/owned-org` | GET | org owner | Org budget, usage (`scope=billed\|members`, `period`) and member budgets |
+| `/api/me/owned-org/ai-credits.csv` | GET | org owner | Download the AI credit rows of the view (`scope=billed\|members`, `period`) |
+| `/api/me/owned-cost-center/ai-credits.csv` | GET | cost center owner | Download the AI credit rows of the view (`period`) |
 | `/api/me/owned-org/user-budget` | PUT | org owner | Create or update a member's individual AI credits budget (re-verified live) |
 
 ### Budget requests

@@ -2237,6 +2237,18 @@ body {
   margin: 0;
 }
 
+.ai-credits-download {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 12px 0;
+}
+
+.ai-credits-download .cc-owner-setting-description {
+  margin: 0;
+}
+
 .budget-limit-options {
   display: flex;
   flex-direction: column;

@@ -104,6 +104,30 @@ class OrgOwnerAPITests(unittest.TestCase):
         self.assertEqual(data["budget_read_only_reason"], "org_budget_missing")
         self.assertFalse(data["user_budgets"][0]["can_edit"])
 
+    def test_ai_credits_download_matches_the_view_and_hides_other_orgs_repositories(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        source = Path(directory) / "ai_usage_latest.csv"
+        source.write_text("date,username,organization,repository,cost_center_name,quantity\r\n", encoding="utf-8")
+        self.records[:] = [
+            {"date": "2026-09-01", "username": "Bob", "organization": "acme", "repository": "acme/app", "cost_center_name": "研發", "quantity": "10"},
+            {"date": "2026-09-03", "username": "bob", "organization": "other", "repository": "other/secret", "cost_center_name": "", "quantity": "5"},
+            {"date": "2026-09-02", "username": "mallory", "organization": "other", "repository": "", "cost_center_name": "", "quantity": "7"},
+        ]
+        url = "/api/me/owned-org/ai-credits.csv?org=acme"
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.enable()
+        with patch("backend.app.services.csv_store.latest_csv_path", return_value=source):
+            billed = self.client.get(url)
+            members = self.client.get(url + "&scope=members")
+        header = "date,username,organization,repository,cost_center_name,quantity\r\n"
+        self.assertEqual(billed.content.decode("utf-8-sig"), header + "2026-09-01,Bob,acme,acme/app,研發,10\r\n")
+        self.assertIn("ai-credits_Acme_2026-09-01_2026-09-01.csv", billed.headers["content-disposition"])
+        self.assertEqual(members.content.decode("utf-8-sig"), header + "2026-09-01,Bob,acme,acme/app,研發,10\r\n2026-09-03,bob,other,,,5\r\n")
+        self.records.clear()
+        self.assertEqual(self.client.get(url).json()["detail"]["code"], "no_usage_data")
+        self.user = {"login": "bob", "is_admin": False}
+        self.assertEqual(self.client.get(url).status_code, 403)
+
     def test_budget_write_creates_enterprise_user_budget(self):
         self.enable()
         response = self.client.put("/api/me/owned-org/user-budget", json=self.write)
