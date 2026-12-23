@@ -131,6 +131,29 @@ class OwnerAPITests(CostCenterOwnersTests):
             **overrides,
         }
 
+    def test_pool_limit_adds_the_seat_org_budget_and_other_modes_do_not_apply(self):
+        params = {**self.allow_budget_writes(), "amount": 500}
+        self.api.get_cost_center.return_value["ai_credit_pool_state"] = {"target_amount": 3900}
+        self.api.get_all_budgets_paginated.return_value = [
+            {"id": org, "budget_type": "BundlePricing", "budget_scope": "organization", "budget_product_sku": "ai_credits",
+             "budget_entity_name": org, "budget_amount": amount} for org, amount in (("Acme", 200), ("Other", 5))
+        ]
+        seats = {"acme": {"seats": [{"assignee": {"login": "Alice"}}]}}
+        snapshots = {"enterprise": {"cost_centers": self.centers}}
+        with patch.object(routes.data_collector, "load_all_latest", side_effect=lambda category: seats if category == "seats" else snapshots), \
+                patch.object(routes, "load_settings", return_value={"member_budget_limit": "org_budget"}) as settings:
+            self.assertIsNone(self.client.get(self.url).json()["user_budgets"][0]["limit"])
+            self.assertEqual(self.client.put("/api/me/owned-cost-center/user-budget", json=params).status_code, 200)
+            settings.return_value = {"member_budget_limit": "org_budget_and_pool"}
+            limit = {"amount": 239, "org_budget": 200, "pool_amount": 39, "cost_center": "One"}
+            self.assertEqual(self.client.get(self.url).json()["user_budgets"][0]["limit"], limit)
+            response = self.client.put("/api/me/owned-cost-center/user-budget", json=params)
+            self.assertEqual((response.status_code, response.json()["detail"]), (400, {"code": "exceeds_budget_limit", "limit": limit}))
+            seats.clear()
+            limit = self.client.get(self.url).json()["user_budgets"][0]["limit"]
+            self.assertEqual((limit["amount"], limit["org_budget"]), (39, None))
+        self.assertEqual(self.api.create_budget.await_count, 1)
+
     def test_cap_on_creates_enterprise_individual_budget(self):
         params = self.allow_budget_writes()
         response = self.client.put("/api/me/owned-cost-center/user-budget", json=params)

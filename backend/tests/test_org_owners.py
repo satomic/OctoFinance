@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -29,7 +30,10 @@ class OrgOwnerAPITests(unittest.TestCase):
             "members": [{"login": "Alice"}, {"login": "bob"}],
         }}
         self.enterContext(patch.object(org_owners.data_collector, "load_all_latest", side_effect=lambda category: self.snapshots if category == "org_owners" else {}))
-        self.enterContext(patch.object(org_owners.data_collector, "load_latest", side_effect=lambda category, name: self.snapshots.get(name) if category == "org_owners" else None))
+        self.enterContext(patch.object(org_owners.data_collector, "load_latest", side_effect=lambda category, name: {
+            "org_owners": self.snapshots.get(name), "cost_centers": {"cost_centers": self.centers},
+        }.get(category)))
+        self.centers = []
         self.enterContext(patch.object(routes, "cached_budgets", return_value=[]))
         self.enterContext(patch.object(routes, "_append_audit_log"))
         self.records = [
@@ -92,7 +96,7 @@ class OrgOwnerAPITests(unittest.TestCase):
         members_view = self.client.get("/api/me/owned-org?org=acme&scope=members").json()
         self.assertEqual(members_view["usage_scope"], "members")
         self.assertEqual(members_view["ai_usage"]["kpi"]["total_requests"], 1009)
-        self.assertEqual(data["max_member_budget"], 100)
+        self.assertEqual({entry["limit"]["amount"] for entry in data["user_budgets"]}, {100})
         self.assertIsNone(data["budget_read_only_reason"])
         self.assertEqual([entry["login"] for entry in data["user_budgets"]], ["Alice", "bob"])
         self.api.get_all_budgets_paginated.return_value = []
@@ -109,17 +113,61 @@ class OrgOwnerAPITests(unittest.TestCase):
         self.assertEqual(fields["budget_data"]["user"], "bob")
         self.assertEqual(fields["budget_data"]["budget_scope"], "user")
 
-    def test_budget_limit_is_a_global_switch(self):
+    def set_limit(self, mode):
+        self.user["is_admin"] = True
+        response = self.client.put("/api/data/org-owner-budget-limit", json={"mode": mode})
+        self.user["is_admin"] = False
+        self.assertEqual(response.json(), {"member_budget_limit": mode})
+
+    def test_budget_limit_is_a_global_setting(self):
         self.enable()
         over = {**self.write, "amount": 150}
         response = self.client.put("/api/me/owned-org/user-budget", json=over)
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json()["detail"], {"code": "exceeds_org_budget", "limit": 100})
+        self.assertEqual(response.json()["detail"], {
+            "code": "exceeds_budget_limit",
+            "limit": {"amount": 100, "org_budget": 100, "pool_amount": None, "cost_center": None},
+        })
         self.api.create_budget.assert_not_called()
-        self.user["is_admin"] = True
-        self.assertFalse(self.client.put("/api/data/org-owner-budget-limit", json={"enabled": False}).json()["limit_to_org_budget"])
-        self.user["is_admin"] = False
+        self.assertEqual(self.client.put("/api/data/org-owner-budget-limit", json={"mode": "none"}).status_code, 403)
+        self.set_limit("none")
+        self.assertIsNone(self.client.get("/api/me/owned-org?org=acme").json()["user_budgets"][0]["limit"])
         self.assertEqual(self.client.put("/api/me/owned-org/user-budget", json=over).status_code, 200)
+
+    def test_on_off_switch_of_older_versions_is_kept(self):
+        for stored, mode in ({}, "org_budget"), ({"limit_to_org_budget": True}, "org_budget"), ({"limit_to_org_budget": False}, "none"):
+            org_owners.SETTINGS_FILE.write_text(json.dumps(stored))
+            self.assertEqual(org_owners.load_settings()["member_budget_limit"], mode)
+            self.enable()
+            self.assertEqual(org_owners.load_settings()["member_budget_limit"], mode)
+
+    def test_pool_limit_adds_the_members_live_cost_center_pool(self):
+        self.enable()
+        self.set_limit("org_budget_and_pool")
+        self.centers = [
+            {"id": "team", "name": "Team", "state": "active", "ai_credit_pool_enabled": True,
+             "ai_credit_pool_state": {"target_amount": 1}, "members": [{"login": "BOB", "source_type": "Team"}]},
+            {"id": "direct", "name": "Direct", "state": "active", "ai_credit_pool_enabled": True,
+             "ai_credit_pool_state": {"target_amount": 999999}, "members": [{"login": "Bob", "source_type": "User"}]},
+        ]
+        live = {"id": "direct", "name": "Direct", "state": "active", "ai_credit_pool_enabled": True,
+                "ai_credit_pool_state": {"target_amount": 11700, "current_amount": 5000}}
+        self.api.get_enterprise_cost_centers.return_value = [live]
+        self.api.get_cost_center.return_value = live
+        limits = {entry["login"]: entry["limit"] for entry in self.client.get("/api/me/owned-org?org=acme").json()["user_budgets"]}
+        self.assertEqual(limits["bob"], {"amount": 217, "org_budget": 100, "pool_amount": 117, "cost_center": "Direct"})
+        self.assertEqual(limits["Alice"], {"amount": 100, "org_budget": 100, "pool_amount": 0, "cost_center": None})
+
+        def save(amount):
+            return self.client.put("/api/me/owned-org/user-budget", json={**self.write, "amount": amount})
+
+        self.assertEqual(save(217).status_code, 200)
+        self.assertEqual(save(217.01).json()["detail"], {"code": "exceeds_budget_limit", "limit": limits["bob"]})
+        self.api.get_cost_center.return_value = {**live, "ai_credit_pool_enabled": False}
+        self.assertEqual(save(217).json()["detail"]["limit"]["amount"], 100)
+        self.api.get_cost_center.side_effect = RuntimeError("unavailable")
+        self.assertEqual(save(50).json()["detail"]["code"], "pool_unverified")
+        self.assertEqual(self.api.create_budget.await_count, 1)
 
     def test_live_checks_deny_writes(self):
         self.enable()

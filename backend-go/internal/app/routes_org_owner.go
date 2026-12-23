@@ -28,10 +28,27 @@ func registerOrgOwnerRoutes(r *Router) {
 
 // ---------------------------------------------------------------------------
 // Settings (data/org_owner_settings.json):
-// {"limit_to_org_budget": bool, "orgs": {org_lower: {enabled, updated_by, updated_at}}}
+// {"member_budget_limit": mode, "orgs": {org_lower: {enabled, updated_by, updated_at}}}
 // ---------------------------------------------------------------------------
 
 const ScopeOrganization = "organization"
+
+// Ceilings for the individual budgets that owners set. GitHub counts a user
+// budget against everything the user consumes, included credits and paid usage
+// alike, while an org budget only covers paid usage after the included credits
+// run out. LimitOrgAndPool therefore adds the included credits of the member's
+// cost center to the org budget.
+const (
+	LimitNone       = "none"
+	LimitOrg        = "org_budget"
+	LimitOrgAndPool = "org_budget_and_pool"
+
+	usdPerAICredit = 0.01
+)
+
+func isLimitMode(mode string) bool {
+	return mode == LimitNone || mode == LimitOrg || mode == LimitOrgAndPool
+}
 
 var orgOwnerSettingsMu sync.Mutex
 
@@ -47,7 +64,15 @@ func LoadOrgOwnerSettings() jx.M {
 	if orgs == nil {
 		orgs = jx.M{}
 	}
-	return jx.M{"limit_to_org_budget": m["limit_to_org_budget"] != false, "orgs": orgs}
+	mode, _ := m["member_budget_limit"].(string)
+	if !isLimitMode(mode) {
+		// Files written before the three-way setting hold an on/off switch.
+		mode = LimitOrg
+		if m["limit_to_org_budget"] == false {
+			mode = LimitNone
+		}
+	}
+	return jx.M{"member_budget_limit": mode, "orgs": orgs}
 }
 
 func updateOrgOwnerSettings(change func(jx.M)) jx.M {
@@ -70,9 +95,9 @@ func SetOrgOwnerEnabled(org string, enabled bool, actor string) jx.M {
 	})
 }
 
-// SetOrgBudgetLimit toggles the global "member budget <= org budget" rule.
-func SetOrgBudgetLimit(enabled bool) jx.M {
-	return updateOrgOwnerSettings(func(s jx.M) { s["limit_to_org_budget"] = enabled })
+// SetMemberBudgetLimit picks the global ceiling for budgets set by owners.
+func SetMemberBudgetLimit(mode string) jx.M {
+	return updateOrgOwnerSettings(func(s jx.M) { s["member_budget_limit"] = mode })
 }
 
 // OrgSnapshot returns the synced owners/members of an org (case-insensitive).
@@ -122,6 +147,135 @@ func OrgBudgetLimit(budgets []jx.M) any {
 		}
 	}
 	return limit
+}
+
+// BillingCostCenter is the active cost center that login's usage is billed to.
+// A user listed directly in a cost center is billed there, before team or org matches.
+func BillingCostCenter(centers []jx.M, login string) jx.M {
+	ranks := map[string]int{"User": 0, "Team": 1, "Org": 2}
+	var best jx.M
+	var bestRank int
+	var bestPool float64
+	for _, center := range centers {
+		if state := jx.Str(center["state"]); state != "" && !strings.EqualFold(state, "active") {
+			continue
+		}
+		for _, member := range jx.GetMaps(center, "members") {
+			if !strings.EqualFold(jx.Str(member["login"]), login) {
+				continue
+			}
+			rank, ok := ranks[jx.Str(member["source_type"])]
+			if !ok {
+				rank = len(ranks)
+			}
+			pool := PoolAmount(center)
+			if best == nil || rank < bestRank || (rank == bestRank && pool < bestPool) {
+				best, bestRank, bestPool = center, rank, pool
+			}
+			break
+		}
+	}
+	return best
+}
+
+func roundCents(amount float64) float64 { return math.Round(amount*100) / 100 }
+
+// PoolAmount is a cost center's included credits in USD; 0 unless its AI Credit Cap is on.
+func PoolAmount(center jx.M) float64 {
+	if center == nil || center["ai_credit_pool_enabled"] != true {
+		return 0
+	}
+	credits, ok := jx.FloatOK(jx.GetMap(center, "ai_credit_pool_state")["target_amount"])
+	if !ok || credits < 0 {
+		return 0
+	}
+	return roundCents(credits * usdPerAICredit)
+}
+
+// MemberBudgetLimit is the ceiling for one member's individual budget with its
+// parts, nil when unlimited. pool_amount is nil when the mode does not count
+// the credit pool at all.
+func MemberBudgetLimit(mode string, orgAmount any, center jx.M) jx.M {
+	if mode == LimitNone {
+		return nil
+	}
+	amount, _ := orgAmount.(float64)
+	var pool, name any
+	if mode == LimitOrgAndPool {
+		value := PoolAmount(center)
+		pool = value
+		amount += value
+		if value > 0 {
+			name = center["name"]
+		}
+	}
+	return jx.M{"amount": roundCents(amount), "org_budget": orgAmount, "pool_amount": pool, "cost_center": name}
+}
+
+// SeatOrgs maps a lowercase login to the orgs that grant (and so bill) its Copilot seat.
+func SeatOrgs() map[string]jx.StrSet {
+	result := map[string]jx.StrSet{}
+	for scope, raw := range Collector.LoadAllLatest("seats") {
+		snapshot := jx.Map(raw)
+		for _, seat := range jx.GetMaps(snapshot, "seats") {
+			login := strings.ToLower(jx.Str(jx.GetMap(seat, "assignee")["login"]))
+			org := scope
+			if jx.Truthy(snapshot["_enterprise_slug"]) {
+				org = jx.Str(jx.GetMap(seat, "organization")["login"])
+			}
+			if login == "" || org == "" {
+				continue
+			}
+			if result[login] == nil {
+				result[login] = jx.StrSet{}
+			}
+			result[login].Add(strings.ToLower(org))
+		}
+	}
+	return result
+}
+
+// SeatOrgBudget is the tightest budget among the orgs that bill login's seat.
+func SeatOrgBudget(budgets []jx.M, login string, orgsByLogin map[string]jx.StrSet) any {
+	matched := []jx.M{}
+	for org := range orgsByLogin[strings.ToLower(login)] {
+		matched = append(matched, OrgBudgets(budgets, org)...)
+	}
+	return OrgBudgetLimit(matched)
+}
+
+func orgoCachedCenters(enterprise string) []jx.M {
+	return jx.GetMaps(Collector.LoadLatestMap("cost_centers", enterprise), "cost_centers")
+}
+
+// orgoCentersWithLivePools returns the synced cost centers (they carry the
+// members) with their current credit pools.
+func orgoCentersWithLivePools(ctx context.Context, enterprise string) []jx.M {
+	centers := orgoCachedCenters(enterprise)
+	api := APIs.APIForEnterprise(enterprise)
+	if len(centers) == 0 || api == nil {
+		return centers
+	}
+	current, err := api.GetEnterpriseCostCenters(ctx, enterprise)
+	if err != nil {
+		return centers
+	}
+	latest := map[string]jx.M{}
+	for _, center := range current {
+		latest[jx.Str(center["id"])] = center
+	}
+	out := make([]jx.M, 0, len(centers))
+	for _, center := range centers {
+		if fresh := latest[jx.Str(center["id"])]; fresh != nil {
+			center = jx.Merge(center, jx.M{
+				"state":                  fresh["state"],
+				"ai_credit_pool_enabled": fresh["ai_credit_pool_enabled"],
+				"ai_credit_pool_state":   fresh["ai_credit_pool_state"],
+			})
+		}
+		out = append(out, center)
+	}
+	return out
 }
 
 func orgIsCachedAdmin(snap jx.M, login string) bool {
@@ -335,7 +489,7 @@ func orgoList(c *Ctx) any {
 	sort.SliceStable(orgs, func(i, j int) bool {
 		return strings.ToLower(jx.Str(orgs[i]["org"])) < strings.ToLower(jx.Str(orgs[j]["org"]))
 	})
-	return jx.M{"limit_to_org_budget": settings["limit_to_org_budget"], "orgs": orgs}
+	return jx.M{"member_budget_limit": settings["member_budget_limit"], "orgs": orgs}
 }
 
 func orgoUpdateSetting(c *Ctx) any {
@@ -394,8 +548,13 @@ func orgoUpdateLimit(c *Ctx) any {
 		return resp
 	}
 	v := &ccoValidator{body: body}
-	enabled := v.boolean("enabled", nil)
-	v.forbidExtra(keys, "enabled")
+	mode := v.str("mode", nil)
+	if s, ok := body["mode"].(string); ok && !isLimitMode(s) {
+		expected := "'none', 'org_budget' or 'org_budget_and_pool'"
+		v.add(jx.M{"type": "literal_error", "loc": jx.L{"body", "mode"}, "msg": "Input should be " + expected,
+			"input": s, "ctx": jx.M{"expected": expected}})
+	}
+	v.forbidExtra(keys, "mode")
 	if r := v.result(); r != nil {
 		return r
 	}
@@ -403,12 +562,12 @@ func orgoUpdateLimit(c *Ctx) any {
 	if herr != nil {
 		return herr.resp()
 	}
-	settings := SetOrgBudgetLimit(enabled)
+	settings := SetMemberBudgetLimit(mode)
 	AppendAuditLog(jx.M{
 		"timestamp": jx.NowISO(), "action": "set_org_owner_budget_limit",
-		"actor": jx.Str(user["login"]), "enabled": enabled,
+		"actor": jx.Str(user["login"]), "budget_limit": mode,
 	})
-	return jx.M{"limit_to_org_budget": settings["limit_to_org_budget"]}
+	return jx.M{"member_budget_limit": settings["member_budget_limit"]}
 }
 
 // ---------------------------------------------------------------------------
@@ -461,9 +620,11 @@ func orgoDashboard(c *Ctx) any {
 		checkedAt = jx.NowISO()
 	}
 	matched := OrgBudgets(budgets, org)
-	var limit any
-	if settings["limit_to_org_budget"] == true {
-		limit = OrgBudgetLimit(matched)
+	limitMode := jx.Str(settings["member_budget_limit"])
+	orgAmount := OrgBudgetLimit(matched)
+	var centers []jx.M
+	if limitMode == LimitOrgAndPool {
+		centers = orgoCentersWithLivePools(c.R.Context(), enterprise)
 	}
 	var readOnly any
 	switch {
@@ -481,10 +642,17 @@ func orgoDashboard(c *Ctx) any {
 		}
 		seen.Add(strings.ToLower(login))
 		matches := ccoIndividualCreditBudgets(budgets, login)
+		var limit any
+		if len(matched) > 0 {
+			if l := MemberBudgetLimit(limitMode, orgAmount, BillingCostCenter(centers, login)); l != nil {
+				limit = l
+			}
+		}
 		userBudgets = append(userBudgets, jx.M{
 			"login":    login,
 			"budgets":  orgoNormalize(matches, enterprise),
 			"can_edit": readOnly == nil && len(matches) <= 1,
+			"limit":    limit,
 		})
 	}
 	if _, _, herr := orgoRequireOwner(c, org); herr != nil {
@@ -503,8 +671,7 @@ func orgoDashboard(c *Ctx) any {
 		"ai_usage":                BuildAIUsageSection(orgoScopedRecords(LoadAllCSVRecords(CSVTypeAI), enterprise, org, start, end, memberLogins)),
 		"usage":                   BuildUsageSection(orgoScopedRecords(LoadAllCSVRecords(CSVTypeUsage), enterprise, org, start, end, memberLogins)),
 		"org_budgets":             orgoNormalize(matched, enterprise),
-		"limit_to_org_budget":     settings["limit_to_org_budget"],
-		"max_member_budget":       limit,
+		"member_budget_limit":     limitMode,
 		"budget_status":           budgetStatus,
 		"budget_checked_at":       checkedAt,
 		"budget_read_only_reason": readOnly,
@@ -559,11 +726,22 @@ func orgoSaveUserBudget(c *Ctx) any {
 	if len(matched) == 0 {
 		return orgoCode(403, "org_budget_missing").resp()
 	}
-	if LoadOrgOwnerSettings()["limit_to_org_budget"] == true {
-		limit := OrgBudgetLimit(matched)
-		if limit == nil || amount > limit.(float64) {
-			return orgoCode(400, "exceeds_org_budget", "limit", limit).resp()
+	limitMode := jx.Str(LoadOrgOwnerSettings()["member_budget_limit"])
+	var center jx.M
+	if limitMode == LimitOrgAndPool {
+		if center = BillingCostCenter(orgoCachedCenters(enterprise), login); center != nil {
+			latest, herr := ccoLiveCenter(ctx, enterprise, jx.Str(center["id"]))
+			if herr != nil {
+				return orgoCode(503, "pool_unverified").resp()
+			}
+			center = jx.Merge(jx.M{"name": center["name"]}, latest)
+			if jx.GetOr(center, "state", "active") != "active" {
+				center = nil
+			}
 		}
+	}
+	if limit := MemberBudgetLimit(limitMode, OrgBudgetLimit(matched), center); limit != nil && amount > limit["amount"].(float64) {
+		return orgoCode(400, "exceeds_budget_limit", "limit", limit).resp()
 	}
 	matches := ccoIndividualCreditBudgets(budgets, login)
 	if len(matches) > 1 || (len(matches) == 1 && !jx.Truthy(matches[0]["id"])) {

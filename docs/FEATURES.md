@@ -245,9 +245,9 @@ Scheduled syncs run unattended. Before this, a PAT that expired or lost a permis
 
 - Each organization's owners (GitHub `admin` role) and members are read on every Sync Data (dataset `org_owners`, also refreshable on its own); a failed lookup keeps the previous snapshot
 - **Dashboard → Org Owners** lists every organization with its owners, members, enterprise and organization AI credits budget. A per-org switch, **off by default**, lets the org's owners set member budgets; it can only be turned on when the org is in an enterprise and has an organization-scope AI credits budget on GitHub (checked live)
-- A global switch, **on by default**, keeps a member's individual budget at or below the organization budget (the smallest one when several apply)
+- A global budget limit for the budgets owners set: no limit, the organization budget (**default**, organization owners only; the smallest one when several apply), or the organization budget plus the credit pool of the member's cost center (organization and cost center owners). The pool counts at $0.01 per credit and only while the center's AI Credit Cap is on
 - Org owners pick the organization in the same role selector as cost center owners. The view shows the org budget, usage with a scope switch (**Billed to this org**, which matches the bill and the org budget, or **All usage by members**, whichever org is billed), and a member budget editor
-- Every budget save re-checks on GitHub that the user is still an active org owner, the target an active member, and the org budget still exists and is not exceeded. Budgets are enterprise-level individual budgets; when several owners or administrators change the same member, the latest save applies
+- Every budget save re-checks on GitHub that the user is still an active org owner, the target an active member, and the org budget still exists and the limit, including the live credit pool when it counts, is not exceeded. Budgets are enterprise-level individual budgets; when several owners or administrators change the same member, the latest save applies
 - Settings live in `data/org_owner_settings.json`; snapshots in `data/org_owners/{org}_latest.json`
 
 ## Audit Log
@@ -364,7 +364,7 @@ Scheduled syncs run unattended. Before this, a PAT that expired or lost a permis
 | `/api/data/audit-log` | GET | admin | Audit entries, newest first. Params: `action` (comma-separated), `actor`, `q`, `since`, `until`, `limit`, `offset` |
 | `/api/data/org-owners` | GET | admin | Every organization with owners, members, enterprise, org budget and owner budget access |
 | `/api/data/org-owner-setting` | PUT | admin | Turn owner budget access on/off for an organization (on requires an org budget) |
-| `/api/data/org-owner-budget-limit` | PUT | admin | Global "member budget cannot exceed the org budget" switch |
+| `/api/data/org-owner-budget-limit` | PUT | admin | Global limit for budgets set by owners (`mode`: `none`, `org_budget`, `org_budget_and_pool`) |
 | `/api/data/user-roster` | GET | admin | Every known GitHub user (`login`, `name`), used by the browser's demo mode to know which strings to alias |
 | `/api/data/orgs` | GET | admin | All discovered organizations, grouped by enterprise |
 | `/api/data/overview` | GET | admin | Global overview (seats, costs, waste) |

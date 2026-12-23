@@ -84,8 +84,10 @@ export function describe(
       case "set_cost_center_share": return entry.created ? "set_cost_center_share_new" : "set_cost_center_share";
       case "set_cost_center_owner":
       case "set_cost_center_ai_credit_pool":
-      case "set_org_owner_budget_access":
-      case "set_org_owner_budget_limit": return `${entry.action}_${on ? "on" : "off"}`;
+      case "set_org_owner_budget_limit":
+        if (entry.budget_limit === "org_budget_and_pool") return `${entry.action}_pool`;
+        return `${entry.action}_${on || entry.budget_limit === "org_budget" ? "on" : "off"}`;
+      case "set_org_owner_budget_access": return `${entry.action}_${on ? "on" : "off"}`;
       case "budget_request_created": return entry.request_type === "cost_center" ? "budget_request_created_cc" : "budget_request_created";
       default: return entry.action;
     }
@@ -102,6 +104,7 @@ export const KNOWN_TEMPLATES: Record<string, true> = Object.fromEntries([
   "set_cost_center_owner_on", "set_cost_center_owner_off", "set_cost_center_ai_credit_pool_on", "set_cost_center_ai_credit_pool_off",
   "assign_cost_center_users", "owner_set_individual_budget",
   "set_org_owner_budget_access_on", "set_org_owner_budget_access_off", "set_org_owner_budget_limit_on", "set_org_owner_budget_limit_off",
+  "set_org_owner_budget_limit_pool",
   "org_owner_set_individual_budget", "update_budget", "delete_budget",
   "budget_request_created", "budget_request_created_cc", "budget_request_approved", "budget_request_rejected",
   "budget_request_amount_updated", "budget_request_github_resync", "budget_request_withdrawn", "budget_request_deleted",
@@ -114,5 +117,5 @@ export const DETAIL_FIELDS = [
   "label", "host", "method", "mode", "comment", "reason", "error", "github_error", "tool",
 ] as const;
 // Noise kept only in the raw JSON view.
-export const HIDDEN_FIELDS = new Set(["timestamp", "action", "actor", "api_result", "results", "result", "success", "enabled", "ai_credit_pool_enabled",
+export const HIDDEN_FIELDS = new Set(["timestamp", "action", "actor", "api_result", "results", "result", "success", "enabled", "ai_credit_pool_enabled", "budget_limit",
   "cost_center_id", "pat_id", "request_id", "session_id", "budget_id", "recommendation_id"]);

@@ -111,7 +111,7 @@ The **Cost center usage** view shows the current credit pool, consumed and remai
 
 ![Member budget confirmation with the current amount and consumption, a monthly amount field, and a hard-limit checkbox](../images/cost_center_owner_budget.png)
 
-The example shows the editor before saving. Budget editing requires a verified enabled AI Credit Cap and available budget data. If the cap is off, its state cannot be verified, or budget data is unavailable, the interface remains read-only and explains why. Membership and cap status are checked again before saving.
+The example shows the editor before saving. Budget editing requires a verified enabled AI Credit Cap and available budget data. If the cap is off, its state cannot be verified, or budget data is unavailable, the interface remains read-only and explains why. Membership and cap status are checked again before saving. When an administrator selects the *Organization budget + cost center credit pool* limit (see [below](#organization-owner-portal)), a **Maximum** column shows the highest amount allowed for each member.
 
 ---
 
@@ -121,15 +121,18 @@ Organization owners are the GitHub owners (`admin` role) of each organization, r
 
 1. Create an AI credits budget for the organization on GitHub (enterprise billing budgets, scope *Organization*).
 2. Open **Dashboard > Org Owners**, click **Sync org owners**, then turn on **Owners may set member budgets** for the org. The switch stays disabled for orgs without an organization budget, outside any enterprise, or not synced yet.
-3. Optionally change **Individual budgets cannot exceed the organization budget** (on by default). It applies to every organization owner.
+3. Choose the global **Budget limit** for the budgets owners set:
+   - **No limit**: any amount.
+   - **Individual budgets cannot exceed the organization budget** (default): applies to organization owners only.
+   - **Organization budget + cost center credit pool**: applies to organization owners and cost center owners. GitHub counts included credits against an individual budget, while an organization budget only covers paid usage after them, so the limit adds the credit pool of the member's cost center at $0.01 per credit. Example: a $2,000 organization budget and an 11,700-credit pool allow up to $2,117 for that member. The pool is shared by the whole cost center and only counts while its AI Credit Cap is on; otherwise the organization budget alone is the limit. In a cost center owner's view the organization budget is the one of the organization that grants the member's Copilot seat; when there is none, the pool alone is the limit.
 
-![Org Owners tab with the global budget limit and the per-organization switch](../images/org_owners_admin_en.png)
+![Org Owners tab with the three budget limit options and the per-organization switch](../images/budget_limit_admin_en.png)
 
-The owner then picks `Organization owner: <org> (<enterprise>)` in the role selector. The view shows the organization budget and two tabs: **Organization usage** (models, members, Input, Output & Cache; switch between **Billed to this org**, which counts only usage GitHub bills to the org and matches the org budget, and **All usage by members**, which counts everything the org's current members used regardless of which org is billed) and **Settings** (member individual budgets, edited the same way as for cost center owners). Budgets are read-only while the org has no AI credits budget. Before saving, the owner role, the member's org membership and the organization budget are checked again on GitHub. A member has one individual budget across the enterprise, so other owners or administrators may also change it; the latest save applies.
+The owner then picks `Organization owner: <org> (<enterprise>)` in the role selector. The view shows the organization budget and two tabs: **Organization usage** (models, members, Input, Output & Cache; switch between **Billed to this org**, which counts only usage GitHub bills to the org and matches the org budget, and **All usage by members**, which counts everything the org's current members used regardless of which org is billed) and **Settings** (member individual budgets, edited the same way as for cost center owners). Budgets are read-only while the org has no AI credits budget. Before saving, the owner role, the member's org membership, the organization budget and, when it counts, the cost center credit pool are checked again on GitHub. The **Maximum** column shows each member's limit and how it is made up. A member has one individual budget across the enterprise, so other owners or administrators may also change it; the latest save applies.
 
 ![Organization owner view with the organization budget and usage of all members](../images/org_owner_usage_en.png)
 
-![Member budget confirmation showing the organization budget limit](../images/org_owner_budget_en.png)
+![Member budget confirmation showing the organization budget limit](../images/budget_limit_editor_en.png)
 
 *Illustrative logins and data.*
 

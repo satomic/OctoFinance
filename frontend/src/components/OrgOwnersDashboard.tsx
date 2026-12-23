@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useI18n } from "../contexts/I18nContext";
 import { useDatasetSync } from "../hooks/useData";
 import { OwnerSection } from "./OwnerShared";
-import type { OrgOwnerAdminEntry } from "../types";
+import type { MemberBudgetLimitMode, OrgOwnerAdminEntry } from "../types";
 
 interface Props {
   refreshKey: number;
@@ -15,11 +15,17 @@ const ERROR_MESSAGES = {
   org_not_synced: "orgOwnerAdmin.notSynced",
 } as const;
 
+const LIMIT_OPTIONS = [
+  { mode: "none", label: "orgOwnerAdmin.limitNone", hint: "orgOwnerAdmin.limitNoneHint" },
+  { mode: "org_budget", label: "orgOwnerAdmin.limitLabel", hint: "orgOwnerAdmin.limitHint" },
+  { mode: "org_budget_and_pool", label: "orgOwnerAdmin.limitPool", hint: "orgOwnerAdmin.limitPoolHint" },
+] as const;
+
 /** Administrator page: who owns each org, and whether org owners may set member budgets. */
 export function OrgOwnersDashboard({ refreshKey }: Props) {
   const { t } = useI18n();
   const [orgs, setOrgs] = useState<OrgOwnerAdminEntry[] | null>(null);
-  const [limit, setLimit] = useState(true);
+  const [limit, setLimit] = useState<MemberBudgetLimitMode | null>(null);
   const [error, setError] = useState("");
   const [pending, setPending] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
@@ -32,7 +38,7 @@ export function OrgOwnersDashboard({ refreshKey }: Props) {
         if (!response.ok) throw new Error(t("orgOwnerAdmin.loadFailed"));
         const result = await response.json();
         setOrgs(result.orgs);
-        setLimit(result.limit_to_org_budget);
+        setLimit(result.member_budget_limit);
         setError("");
       })
       .catch((failure) => { if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : String(failure)); });
@@ -68,11 +74,11 @@ export function OrgOwnersDashboard({ refreshKey }: Props) {
     }
   };
 
-  const toggleLimit = async (enabled: boolean) => {
+  const changeLimit = async (mode: MemberBudgetLimitMode) => {
     setPending("__limit__");
     setError("");
     try {
-      setLimit((await put("/api/data/org-owner-budget-limit", { enabled })).limit_to_org_budget);
+      setLimit((await put("/api/data/org-owner-budget-limit", { mode })).member_budget_limit);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
     } finally {
@@ -97,15 +103,11 @@ export function OrgOwnersDashboard({ refreshKey }: Props) {
       </div>
       {error && <div className="settings-error" role="alert">{error}</div>}
       <OwnerSection title={t("orgOwnerAdmin.limitTitle")}>
-        <div className="cc-owner-cap">
-          <label className="cc-owner-toggle">
-            <span className="toggle-switch">
-              <input type="checkbox" role="switch" aria-label={t("orgOwnerAdmin.limitLabel")} checked={limit} disabled={orgs === null || pending !== null} onChange={(event) => toggleLimit(event.target.checked)} />
-              <span className="toggle-slider" />
-            </span>
-            <strong>{t("orgOwnerAdmin.limitLabel")}</strong>
-          </label>
-          <span className="cc-owner-setting-description">{t("orgOwnerAdmin.limitHint")}</span>
+        <div className="budget-limit-options" role="radiogroup" aria-label={t("orgOwnerAdmin.limitTitle")}>
+          {LIMIT_OPTIONS.map(({ mode, label, hint }) => <label key={mode} className="budget-limit-option">
+            <input type="radio" name="member-budget-limit" checked={limit === mode} disabled={limit === null || pending !== null} onChange={() => changeLimit(mode)} />
+            <span><strong>{t(label)}</strong><span className="cc-owner-setting-description">{t(hint)}</span></span>
+          </label>)}
         </div>
       </OwnerSection>
       <OwnerSection title={t("orgOwnerAdmin.title")}>

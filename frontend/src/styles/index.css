@@ -2237,6 +2237,34 @@ body {
   margin: 0;
 }
 
+.budget-limit-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 8px 0 12px;
+}
+
+.budget-limit-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.budget-limit-option input {
+  margin-top: 3px;
+}
+
+.budget-limit-option .cc-owner-setting-description {
+  display: block;
+  margin: 0;
+}
+
+.cc-owner-limit-parts {
+  display: block;
+}
+
 .cc-owner-budget-notice {
   padding: 10px 12px;
   margin: 12px 0;

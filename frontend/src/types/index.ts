@@ -432,9 +432,20 @@ export interface OwnedOrg {
   enterprise: string;
 }
 
+export type MemberBudgetLimitMode = "none" | "org_budget" | "org_budget_and_pool";
+
+/** Ceiling for one member's individual budget; pool_amount is null when the credit pool is not counted. */
+export interface MemberBudgetLimit {
+  amount: number;
+  org_budget: number | null;
+  pool_amount: number | null;
+  cost_center: string | null;
+}
+
 export interface OwnerUserBudget {
   login: string;
   can_edit: boolean;
+  limit: MemberBudgetLimit | null;
   budgets: { id: string; amount: number; consumed_amount: number | null; remaining_amount: number | null; prevent_further_usage: boolean }[];
 }
 
@@ -459,8 +470,7 @@ export interface OrgOwnerDashboardData {
   ai_usage: OwnerDashboardData["ai_usage"];
   usage: OwnerDashboardData["usage"];
   org_budgets: OwnerOrgBudget[];
-  limit_to_org_budget: boolean;
-  max_member_budget: number | null;
+  member_budget_limit: MemberBudgetLimitMode;
   budget_status: "live" | "unavailable";
   budget_checked_at: string | null;
   budget_read_only_reason: "budgets_unavailable" | "org_budget_missing" | null;

@@ -29,3 +29,38 @@ func TestOrgBudgetsMatchOrgScopeAICreditsAndTightestLimit(t *testing.T) {
 		t.Errorf("OrgBudgetLimit(nil) = %v, want nil", limit)
 	}
 }
+
+func TestMemberBudgetLimitAddsPoolOfBillingCostCenter(t *testing.T) {
+	center := func(name, source string, capOn bool, credits any) jx.M {
+		return jx.M{"name": name, "state": "active", "ai_credit_pool_enabled": capOn,
+			"ai_credit_pool_state": jx.M{"target_amount": credits},
+			"members":              []any{jx.M{"login": "Bob", "source_type": source}}}
+	}
+	centers := []jx.M{center("team", "Team", true, 100.0), center("direct", "User", true, 11700.0)}
+	billing := BillingCostCenter(centers, "bob")
+	if billing["name"] != "direct" {
+		t.Fatalf("BillingCostCenter = %v, want direct", billing["name"])
+	}
+	for _, tc := range []struct {
+		name   string
+		mode   string
+		org    any
+		center jx.M
+		amount float64
+		pool   any
+	}{
+		{"org only", LimitOrg, 2000.0, billing, 2000, nil},
+		{"org and pool", LimitOrgAndPool, 2000.0, billing, 2117, 117.0},
+		{"cap off", LimitOrgAndPool, 2000.0, center("off", "User", false, 11700.0), 2000, 0.0},
+		{"no cost center", LimitOrgAndPool, 2000.0, nil, 2000, 0.0},
+		{"no org budget", LimitOrgAndPool, nil, billing, 117, 117.0},
+	} {
+		limit := MemberBudgetLimit(tc.mode, tc.org, tc.center)
+		if limit["amount"] != tc.amount || limit["pool_amount"] != tc.pool {
+			t.Errorf("%s: limit = %v, want amount %v pool %v", tc.name, limit, tc.amount, tc.pool)
+		}
+	}
+	if limit := MemberBudgetLimit(LimitNone, 2000.0, billing); limit != nil {
+		t.Errorf("LimitNone = %v, want nil", limit)
+	}
+}

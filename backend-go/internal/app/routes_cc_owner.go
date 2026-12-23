@@ -279,12 +279,22 @@ func ccoIndividualCreditBudgets(budgets []jx.M, login string) []jx.M {
 	return matches
 }
 
-func ccoReadIndividualBudgets(ctx context.Context, enterprise string) ([]jx.M, *ccoHTTPError) {
+// ccoPoolLimitEnabled: cost center owners only have a ceiling when it counts the credit pool.
+func ccoPoolLimitEnabled() bool {
+	return LoadOrgOwnerSettings()["member_budget_limit"] == LimitOrgAndPool
+}
+
+// ccoReadBudgets reads the individual budgets live, or every budget when all is set.
+func ccoReadBudgets(ctx context.Context, enterprise string, all bool) ([]jx.M, *ccoHTTPError) {
 	api := APIs.APIForEnterprise(enterprise)
 	if api == nil {
 		return nil, ccoCode(503, "budgets_unavailable")
 	}
-	budgets, err := api.GetAllBudgetsPaginated(ctx, "enterprise", enterprise, ScopeUser, true)
+	scope := ScopeUser
+	if all {
+		scope = ""
+	}
+	budgets, err := api.GetAllBudgetsPaginated(ctx, "enterprise", enterprise, scope, true)
 	if err != nil {
 		return nil, ccoCode(502, "budgets_unavailable")
 	}
@@ -394,36 +404,37 @@ func ccoLiveCenter(ctx context.Context, enterprise, costCenterID string) (jx.M, 
 	return center, nil
 }
 
-func ccoVerifyBudgetWrite(c *Ctx, enterprise, costCenterID, login string) (jx.M, *ccoHTTPError) {
+// ccoVerifyBudgetWrite returns the owner and the cost center as GitHub reports it now.
+func ccoVerifyBudgetWrite(c *Ctx, enterprise, costCenterID, login string) (jx.M, jx.M, *ccoHTTPError) {
 	ctx := c.R.Context()
 	user, herr := ccoRequireOwner(c, enterprise, costCenterID)
 	if herr != nil {
-		return nil, herr
+		return nil, nil, herr
 	}
 	center, herr := ccoGetCenter(enterprise, costCenterID)
 	if herr != nil {
-		return nil, herr
+		return nil, nil, herr
 	}
 	if !ccoIsMember(center, login) {
-		return nil, ccoCode(403, "budget_member_only")
+		return nil, nil, ccoCode(403, "budget_member_only")
 	}
 	latest, herr := ccoLiveCenter(ctx, enterprise, costCenterID)
 	if herr != nil {
-		return nil, ccoCode(503, "cap_unknown")
+		return nil, nil, ccoCode(503, "cap_unknown")
 	}
 	if st, ok := latest["state"].(string); !ok || st != "active" {
-		return nil, ccoCode(403, "budget_member_only")
+		return nil, nil, ccoCode(403, "budget_member_only")
 	}
 	if pool, ok := latest["ai_credit_pool_enabled"].(bool); !ok || !pool {
 		code := "cap_unknown"
 		if ok && !pool {
 			code = "cap_off"
 		}
-		return nil, ccoCode(403, code)
+		return nil, nil, ccoCode(403, code)
 	}
 	api := APIs.APIForEnterprise(enterprise)
 	if api == nil {
-		return nil, ccoCode(503, "budget_member_unverified")
+		return nil, nil, ccoCode(503, "budget_member_unverified")
 	}
 	members := jx.StrSet{}
 	addRoster := func(roster []jx.M) {
@@ -447,12 +458,12 @@ func ccoVerifyBudgetWrite(c *Ctx, enterprise, costCenterID, login string) (jx.M,
 		}
 	}
 	if !members.Has(strings.ToLower(login)) || !members.Has(strings.ToLower(jx.Str(user["login"]))) {
-		return nil, ccoCode(403, "budget_member_only")
+		return nil, nil, ccoCode(403, "budget_member_only")
 	}
 	if _, herr := ccoRequireOwner(c, enterprise, costCenterID); herr != nil {
-		return nil, herr
+		return nil, nil, herr
 	}
-	return user, nil
+	return user, jx.Merge(jx.M{"name": center["name"]}, latest), nil
 }
 
 // ---------------------------------------------------------------------------
@@ -565,7 +576,8 @@ func ccoOwnerDashboard(c *Ctx) any {
 	aiRecords, ambiguous := ccoScopedRecords(LoadAllCSVRecords(CSVTypeAI), enterprise, center, start, end)
 	usageRecords, usageAmbiguous := ccoScopedRecords(LoadAllCSVRecords(CSVTypeUsage), enterprise, center, start, end)
 	budgetStatus := "live"
-	budgets, berr := ccoReadIndividualBudgets(ctx, enterprise)
+	limited := ccoPoolLimitEnabled()
+	budgets, berr := ccoReadBudgets(ctx, enterprise, limited)
 	if berr != nil {
 		budgets = CachedBudgets(enterprise)
 		budgetStatus = "unavailable"
@@ -578,6 +590,11 @@ func ccoOwnerDashboard(c *Ctx) any {
 		readOnly = "cap_off"
 	case budgetStatus != "live":
 		readOnly = "budgets_unavailable"
+	}
+	limited = limited && readOnly == nil
+	var orgsByLogin map[string]jx.StrSet
+	if limited {
+		orgsByLogin = SeatOrgs()
 	}
 	userBudgets := []jx.M{}
 	seen := jx.StrSet{}
@@ -592,10 +609,15 @@ func ccoOwnerDashboard(c *Ctx) any {
 		for _, b := range matches {
 			normalized = append(normalized, NormalizeBudget(b, "enterprise", enterprise))
 		}
+		var limit any
+		if limited {
+			limit = MemberBudgetLimit(LimitOrgAndPool, SeatOrgBudget(budgets, login, orgsByLogin), center)
+		}
 		userBudgets = append(userBudgets, jx.M{
 			"login":    login,
 			"budgets":  normalized,
 			"can_edit": readOnly == nil && len(matches) <= 1,
+			"limit":    limit,
 		})
 	}
 	if _, herr := ccoRequireOwner(c, enterprise, costCenterID); herr != nil {
@@ -659,10 +681,11 @@ func ccoSaveUserBudget(c *Ctx) any {
 	}
 	ctx := c.R.Context()
 	login := strings.ToLower(strings.TrimSpace(rawLogin))
-	if _, herr := ccoVerifyBudgetWrite(c, enterprise, costCenterID, login); herr != nil {
+	if _, _, herr := ccoVerifyBudgetWrite(c, enterprise, costCenterID, login); herr != nil {
 		return herr.resp()
 	}
-	budgets, herr := ccoReadIndividualBudgets(ctx, enterprise)
+	limited := ccoPoolLimitEnabled()
+	budgets, herr := ccoReadBudgets(ctx, enterprise, limited)
 	if herr != nil {
 		return herr.resp()
 	}
@@ -670,9 +693,15 @@ func ccoSaveUserBudget(c *Ctx) any {
 	if len(matches) > 1 || (len(matches) == 1 && !jx.Truthy(matches[0]["id"])) {
 		return ccoCode(409, "budget_ambiguous").resp()
 	}
-	user, herr := ccoVerifyBudgetWrite(c, enterprise, costCenterID, login)
+	user, center, herr := ccoVerifyBudgetWrite(c, enterprise, costCenterID, login)
 	if herr != nil {
 		return herr.resp()
+	}
+	if limited {
+		limit := MemberBudgetLimit(LimitOrgAndPool, SeatOrgBudget(budgets, login, SeatOrgs()), center)
+		if amount > limit["amount"].(float64) {
+			return orgoCode(400, "exceeds_budget_limit", "limit", limit).resp()
+		}
 	}
 	api := APIs.APIForEnterprise(enterprise)
 	if api == nil {

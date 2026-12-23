@@ -7,7 +7,8 @@ import { useSortableRows } from "../hooks/useSortableRows";
 import { AiUsageMetricsPanel } from "./AiUsageMetricsPanel";
 import { AI_USAGE_METRICS } from "../utils/aiUsageMetrics";
 import { useOwnerFormatters } from "../hooks/useOwnerFormatters";
-import type { OwnerDashboardData, OwnerUserBudget } from "../types";
+import { useBudgetLimitText } from "../hooks/useBudgetLimitText";
+import type { MemberBudgetLimit, OwnerDashboardData, OwnerUserBudget } from "../types";
 
 type ConsumptionMetric = "credits" | "aiCost" | "billed";
 
@@ -203,11 +204,21 @@ export function OwnerUsageSections({ aiUsage, usage, memberCount, avatars, noUsa
   );
 }
 
+function LimitCell({ limit }: { limit: MemberBudgetLimit | null }) {
+  const { money } = useOwnerFormatters();
+  const limitText = useBudgetLimitText();
+  if (!limit) return <>-</>;
+  return <span title={limitText(limit)}>
+    {money(limit.amount)}
+    {!!limit.pool_amount && <span className="cc-user-muted cc-owner-limit-parts">{money(limit.org_budget ?? 0)} + {money(limit.pool_amount)}</span>}
+  </span>;
+}
+
 /**
  * Member individual budgets table plus the confirm-and-save dialog.
  * `onSave` returns an error message, or null when GitHub accepted the budget.
  */
-export function OwnerBudgetEditor({ entries, avatars, budgetStatus, readOnlyMessage, staleNotice, canEdit, loading, scopeLabel, confirmHint, maxAmount, maxAmountMessage, onSave, onChanged, children }: {
+export function OwnerBudgetEditor({ entries, avatars, budgetStatus, readOnlyMessage, staleNotice, canEdit, loading, scopeLabel, confirmHint, onSave, onChanged, children }: {
   entries: OwnerUserBudget[];
   avatars: Map<string, string | undefined>;
   budgetStatus: "live" | "unavailable";
@@ -217,14 +228,13 @@ export function OwnerBudgetEditor({ entries, avatars, budgetStatus, readOnlyMess
   loading: boolean;
   scopeLabel: string;
   confirmHint: string;
-  maxAmount?: number | null;
-  maxAmountMessage?: string;
   onSave: (login: string, amount: number, hardLimit: boolean) => Promise<string | null>;
   onChanged: () => void;
   children?: ReactNode;
 }) {
   const { t } = useI18n();
   const { money } = useOwnerFormatters();
+  const limitText = useBudgetLimitText();
   const [editingUser, setEditingUser] = useState<string | null>(null);
   const [budgetAmount, setBudgetAmount] = useState("");
   const [hardLimit, setHardLimit] = useState(true);
@@ -239,6 +249,8 @@ export function OwnerBudgetEditor({ entries, avatars, budgetStatus, readOnlyMess
   }, [editingUser]);
 
   const editingEntry = entries.find((entry) => entry.login === editingUser);
+  const limit = editingEntry?.limit ?? null;
+  const showLimits = entries.some((entry) => entry.limit);
   const canSaveBudget = canEdit && editingEntry?.can_edit === true && !loading;
 
   const saveBudget = async (event: FormEvent<HTMLFormElement>) => {
@@ -249,8 +261,8 @@ export function OwnerBudgetEditor({ entries, avatars, budgetStatus, readOnlyMess
       setSaveError(t("budgetReq.invalidAmount"));
       return;
     }
-    if (maxAmount != null && amount > maxAmount) {
-      setSaveError(maxAmountMessage ?? t("budgetReq.invalidAmount"));
+    if (limit && amount > limit.amount) {
+      setSaveError(limitText(limit));
       return;
     }
     setSaving(true);
@@ -286,6 +298,7 @@ export function OwnerBudgetEditor({ entries, avatars, budgetStatus, readOnlyMess
             <th className="cc-th cc-th-num">{t("budgetsDash.colAmount")} (USD)</th>
             <th className="cc-th cc-th-num">{t("budgetsDash.colConsumed")} (USD)</th>
             <th className="cc-th cc-th-num">{t("budgetsDash.colRemaining")} (USD)</th>
+            {showLimits && <th className="cc-th cc-th-num">{t("budgetLimit.column")} (USD)</th>}
             <th className="cc-th">{t("budgetsDash.colHardLimit")}</th>
             <th className="cc-th">{t("ccOwner.editBudget")}</th>
           </tr></thead>
@@ -294,6 +307,7 @@ export function OwnerBudgetEditor({ entries, avatars, budgetStatus, readOnlyMess
             <td className="cc-td cc-td-num">{entry.budgets.length ? entry.budgets.map((budget) => <div key={budget.id}>{money(budget.amount)}</div>) : t(budgetStatus === "live" ? "ccOwner.noBudget" : "ccOwner.unknown")}</td>
             <td className="cc-td cc-td-num">{entry.budgets.length ? entry.budgets.map((budget) => <div key={budget.id}>{money(budget.consumed_amount)}</div>) : t("ccOwner.unknown")}</td>
             <td className="cc-td cc-td-num">{entry.budgets.length ? entry.budgets.map((budget) => <div key={budget.id}>{money(budget.remaining_amount)}</div>) : t("ccOwner.unknown")}</td>
+            {showLimits && <td className="cc-td cc-td-num"><LimitCell limit={entry.limit} /></td>}
             <td className="cc-td">{entry.budgets.map((budget) => <div key={budget.id}><span className={`dash-badge ${budget.prevent_further_usage ? "dash-badge-success" : "dash-badge-muted"}`}>{t(budget.prevent_further_usage ? "budgetsDash.hardLimit" : "budgetsDash.softLimit")}</span></div>)}</td>
             <td className="cc-td"><button className="btn btn-small" disabled={!canEdit || !entry.can_edit || loading || saving} onClick={(event) => {
               budgetTriggerRef.current = event.currentTarget;
@@ -339,9 +353,9 @@ export function OwnerBudgetEditor({ entries, avatars, budgetStatus, readOnlyMess
               </dl>
               <label className="budget-req-field">
                 <span>{t("budgetReq.amount")} (USD / {t("budgetReq.perMonth")})</span>
-                <input type="number" min="0.01" max={maxAmount ?? undefined} step="0.01" required value={budgetAmount} disabled={saving || !canSaveBudget} onChange={(event) => setBudgetAmount(event.target.value)} autoFocus />
+                <input type="number" min="0.01" max={limit?.amount} step="0.01" required value={budgetAmount} disabled={saving || !canSaveBudget} onChange={(event) => setBudgetAmount(event.target.value)} autoFocus />
               </label>
-              {maxAmount != null && maxAmountMessage && <p className="pat-form-hint">{maxAmountMessage}</p>}
+              {limit && <p className="pat-form-hint">{limitText(limit)}</p>}
               <label className="cc-owner-hard-limit">
                 <input type="checkbox" checked={hardLimit} disabled={saving || !canSaveBudget} onChange={(event) => setHardLimit(event.target.checked)} />
                 <span>{t("budgetReq.hardLimit")}</span>

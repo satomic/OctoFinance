@@ -444,6 +444,7 @@ Input, Output & Cache 显示四项总量和趋势；模型、成员表提供明�
 | Cap 未知或实时验证失败 | 只读，恢复验证后再操作 |
 | 预算不可用或多个候选预算 | 只读，请管理员排查 |
 | 成员已离开或 owner 授权撤销 | 拒绝修改 |
+| 金额超过 **上限**（仅在选用「Org 预算 + 成本中心额度池」时，见 2.6） | 拒绝修改 |
 
 1. 进入中心 **Settings**。
 2. 核对成员现有预算、已用、余额和 hard limit。
@@ -478,15 +479,18 @@ owner 不能配置 PAT/SSO、全局同步或导入 CSV，不能使用管理员 A
 
 1. 先在 GitHub 上为该 org 创建 org 级别（scope 为 Organization）的 AI credits 预算。
 2. 打开 **Dashboard > Org 负责人**，点击 **同步 Org 负责人**，再为该 org 打开 **允许负责人设置成员预算**。没有 org 预算、不属于任何 enterprise 或尚未同步的 org，开关为灰色；开启时会在 GitHub 上再次校验 org 预算。
-3. 全局开关 **个人预算不能超过 org 预算**（默认开启）对所有 org 负责人生效。
+3. 选择全局 **预算上限**，约束负责人设置的成员预算：
+   - **不限制**：任意金额。
+   - **个人预算不能超过 org 预算**（默认）：只对 org 负责人生效。
+   - **Org 预算 + 成本中心额度池**：对 org 负责人和成本中心负责人都生效。GitHub 的个人预算会计入许可证包含的额度，而 org 预算只管这些额度用完后的付费用量，因此上限会加上成员所在成本中心的额度池，每 credit 按 $0.01 计。例如 org 预算 $2,000、额度池 11,700 credits，该成员最高可设 $2,117。额度池由整个成本中心共用，仅在其 AI Credit Cap 开启时计入，否则上限就是 org 预算。在成本中心负责人视图中，org 预算取自为成员发放 Copilot 席位的 org；没有时，上限就是额度池。
 
-![Org 负责人页签：预算上限开关与各 org 的权限开关](../images/org_owners_admin_en.png)
+![Org 负责人页签：三种预算上限与各 org 的权限开关](../images/budget_limit_admin_en.png)
 
-Org 负责人在与 Cost Center Owner 相同的角色选择器中选择 `Org 负责人: <org> (<enterprise>)`。视图会显示 org 预算，**Org 用量** 页签可切换用量范围（**计费归属本 org**，与账单和 org 预算一致；或 **成员的全部用量**，不论计费到哪个 org），**设置** 页签用于管理成员个人预算。保存前会在 GitHub 上再次校验负责人身份、成员的 org 成员关系以及 org 预算。成员的个人预算在整个 enterprise 中只有一份，其他负责人或管理员之后也可能修改，以最后一次保存为准。
+Org 负责人在与 Cost Center Owner 相同的角色选择器中选择 `Org 负责人: <org> (<enterprise>)`。视图会显示 org 预算，**Org 用量** 页签可切换用量范围（**计费归属本 org**，与账单和 org 预算一致；或 **成员的全部用量**，不论计费到哪个 org），**设置** 页签用于管理成员个人预算。**上限** 列显示每个成员的上限。保存前会在 GitHub 上再次校验负责人身份、成员的 org 成员关系、org 预算，以及需要计入时的成本中心额度池。成员的个人预算在整个 enterprise 中只有一份，其他负责人或管理员之后也可能修改，以最后一次保存为准。
 
 ![Org 负责人视图：org 预算与成员的全部用量](../images/org_owner_usage_en.png)
 
-![带 org 预算上限提示的成员预算确认框](../images/org_owner_budget_en.png)
+![带 org 预算上限提示的成员预算确认框](../images/budget_limit_editor_en.png)
 
 <a id="user"></a>
 ## 第三章：普通用户

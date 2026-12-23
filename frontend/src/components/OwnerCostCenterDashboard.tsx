@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useI18n } from "../contexts/I18nContext";
 import { OwnerBudgetEditor, OwnerSection, OwnerUsageSections } from "./OwnerShared";
 import { useOwnerFormatters } from "../hooks/useOwnerFormatters";
+import { useBudgetLimitText } from "../hooks/useBudgetLimitText";
 import type { OwnedCostCenter, OwnerDashboardData } from "../types";
 
 interface Props {
@@ -23,6 +24,7 @@ const BUDGET_MESSAGES = {
 export function OwnerCostCenterDashboard({ center, period }: Props) {
   const { t } = useI18n();
   const { number } = useOwnerFormatters();
+  const limitText = useBudgetLimitText();
   const [data, setData] = useState<OwnerDashboardData | null>(null);
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
@@ -63,6 +65,7 @@ export function OwnerCostCenterDashboard({ center, period }: Props) {
     });
     if (response.ok) return null;
     const result = await response.json().catch(() => ({}));
+    if (result.detail?.code === "exceeds_budget_limit") return limitText(result.detail.limit);
     const code = result.detail?.code as keyof typeof BUDGET_MESSAGES | undefined;
     return code && code in BUDGET_MESSAGES ? t(BUDGET_MESSAGES[code]) : t(response.status === 403 ? "ccOwner.accessDenied" : "ccOwner.budgetWriteFailed");
   };
@@ -135,7 +138,9 @@ export function OwnerCostCenterDashboard({ center, period }: Props) {
             confirmHint={t("ccOwner.budgetConfirmHint")}
             onSave={saveBudget}
             onChanged={() => setRefresh((value) => value + 1)}
-          />
+          >
+            {data.user_budgets?.some((entry) => entry.limit) && <p className="cc-owner-setting-description">{t("budgetLimit.rule")}</p>}
+          </OwnerBudgetEditor>
           <OwnerSection title={t("ccDash.colResources")}>
             <div className="cc-resource-tags">{data.cost_center.resources.map((resource) => <span className="cc-resource-tag" key={`${resource.type}:${resource.name}`}>{resource.type}: {resource.name}</span>)}</div>
           </OwnerSection>

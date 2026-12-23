@@ -10,6 +10,7 @@ from ..services.budget_provisioner import AI_CREDITS_SKU, BUDGET_TYPE, SCOPE_USE
 from ..services.cost_center_owners import load_owners, owned_cost_centers, owner_logins, set_owner
 from ..services.csv_store import CSV_TYPE_AI, CSV_TYPE_USAGE, load_all_csv_records
 from ..services.data_collector import data_collector
+from ..services.org_owners import LIMIT_ORG_AND_POOL, load_settings, member_budget_limit, seat_org_budget, seat_orgs
 from ..services.report_generator import _build_ai_usage_section, _build_usage_section
 from .auth import require_user
 from .data import _append_audit_log
@@ -54,17 +55,22 @@ def individual_credit_budgets(budgets: list[dict], login: str) -> list[dict]:
     return matches
 
 
-async def read_individual_budgets(enterprise: str) -> list[dict]:
+def pool_limit_enabled() -> bool:
+    """Cost center owners only have a ceiling when it counts the credit pool."""
+    return load_settings()["member_budget_limit"] == LIMIT_ORG_AND_POOL
+
+
+async def read_budgets(enterprise: str, scope: str | None = SCOPE_USER) -> list[dict]:
     api = api_manager.get_api_for_enterprise(enterprise)
     if api is None:
         raise HTTPException(503, detail={"code": "budgets_unavailable"})
     try:
-        return await api.get_all_budgets_paginated("enterprise", enterprise, scope=SCOPE_USER, strict=True)
+        return await api.get_all_budgets_paginated("enterprise", enterprise, scope=scope, strict=True)
     except Exception:
         raise HTTPException(502, detail={"code": "budgets_unavailable"}) from None
 
 
-async def verify_budget_write(request: Request, enterprise: str, cost_center_id: str, login: str) -> dict:
+async def verify_budget_write(request: Request, enterprise: str, cost_center_id: str, login: str) -> tuple[dict, dict]:
     user = require_owner(request, enterprise, cost_center_id)
     center = get_center(enterprise, cost_center_id)
     if not any(member.get("login", "").lower() == login.lower() for member in center.get("members", [])):
@@ -103,7 +109,7 @@ async def verify_budget_write(request: Request, enterprise: str, cost_center_id:
     if login.lower() not in members or user["login"].lower() not in members:
         raise HTTPException(403, detail={"code": "budget_member_only"})
     require_owner(request, enterprise, cost_center_id)
-    return user
+    return user, {"name": center.get("name"), **latest}
 
 
 def current_user(request: Request, admin: bool = False) -> dict:
@@ -215,8 +221,9 @@ async def owner_dashboard(request: Request, enterprise: str, cost_center_id: str
     ai_records, ambiguous = scoped_records(load_all_csv_records(CSV_TYPE_AI), enterprise, center, start, end)
     usage_records, usage_ambiguous = scoped_records(load_all_csv_records(CSV_TYPE_USAGE), enterprise, center, start, end)
     budget_status = "live"
+    limited = pool_limit_enabled()
     try:
-        budgets = await read_individual_budgets(enterprise)
+        budgets = await read_budgets(enterprise, None if limited else SCOPE_USER)
     except HTTPException:
         budgets = cached_budgets(enterprise)
         budget_status = "unavailable"
@@ -226,6 +233,7 @@ async def owner_dashboard(request: Request, enterprise: str, cost_center_id: str
         else "budgets_unavailable" if budget_status != "live"
         else None
     )
+    orgs_by_login = seat_orgs() if limited else {}
     user_budgets = []
     seen = set()
     for member in center.get("members", []):
@@ -238,6 +246,9 @@ async def owner_dashboard(request: Request, enterprise: str, cost_center_id: str
             "login": login,
             "budgets": [_normalize(budget, "enterprise", enterprise) for budget in matches],
             "can_edit": read_only_reason is None and len(matches) <= 1,
+            "limit": member_budget_limit(
+                LIMIT_ORG_AND_POOL, seat_org_budget(budgets, login, orgs_by_login), center,
+            ) if limited and read_only_reason is None else None,
         })
     require_owner(request, enterprise, cost_center_id)
     return {
@@ -261,11 +272,16 @@ async def owner_dashboard(request: Request, enterprise: str, cost_center_id: str
 async def save_owner_user_budget(params: OwnerUserBudget, request: Request):
     login = params.login.strip().lower()
     await verify_budget_write(request, params.enterprise, params.cost_center_id, login)
-    budgets = await read_individual_budgets(params.enterprise)
+    limited = pool_limit_enabled()
+    budgets = await read_budgets(params.enterprise, None if limited else SCOPE_USER)
     matches = individual_credit_budgets(budgets, login)
     if len(matches) > 1 or (matches and not matches[0].get("id")):
         raise HTTPException(409, detail={"code": "budget_ambiguous"})
-    user = await verify_budget_write(request, params.enterprise, params.cost_center_id, login)
+    user, center = await verify_budget_write(request, params.enterprise, params.cost_center_id, login)
+    if limited:
+        limit = member_budget_limit(LIMIT_ORG_AND_POOL, seat_org_budget(budgets, login, seat_orgs()), center)
+        if params.amount > limit["amount"]:
+            raise HTTPException(400, detail={"code": "exceeds_budget_limit", "limit": limit})
     api = api_manager.get_api_for_enterprise(params.enterprise)
     if api is None:
         raise HTTPException(503, detail={"code": "budgets_unavailable"})

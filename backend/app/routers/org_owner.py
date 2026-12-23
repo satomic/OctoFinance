@@ -1,6 +1,7 @@
 """Organization owners: admin enablement and owner-scoped org views and budgets."""
 
 from datetime import datetime, timezone
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
@@ -10,16 +11,19 @@ from ..services.budget_provisioner import AI_CREDITS_SKU, BUDGET_TYPE, SCOPE_USE
 from ..services.csv_store import CSV_TYPE_AI, CSV_TYPE_USAGE, load_all_csv_records
 from ..services.data_collector import data_collector
 from ..services.org_owners import (
+    LIMIT_ORG_AND_POOL,
+    billing_cost_center,
     load_settings,
+    member_budget_limit,
     org_budget_limit,
     org_budgets,
     org_snapshot,
     owned_orgs,
-    set_limit_to_org_budget,
+    set_member_budget_limit,
     set_org_enabled,
 )
 from ..services.report_generator import _build_ai_usage_section, _build_usage_section
-from .cost_center_owner import current_user, individual_credit_budgets
+from .cost_center_owner import current_user, individual_credit_budgets, live_center
 from .data import _append_audit_log
 from .me import resolve_period
 
@@ -34,7 +38,7 @@ class OrgOwnerSetting(BaseModel):
 
 class OrgBudgetLimitSetting(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    enabled: bool
+    mode: Literal["none", "org_budget", "org_budget_and_pool"]
 
 
 class OrgOwnerUserBudget(BaseModel):
@@ -58,6 +62,28 @@ async def _live_budgets(enterprise: str) -> list[dict]:
         return await api.get_all_budgets_paginated("enterprise", enterprise, strict=True)
     except Exception:
         raise _code(502, "budgets_unavailable") from None
+
+
+def _cached_centers(enterprise: str) -> list[dict]:
+    return (data_collector.load_latest("cost_centers", enterprise) or {}).get("cost_centers") or []
+
+
+async def _centers_with_live_pools(enterprise: str) -> list[dict]:
+    """Synced cost centers (they carry the members) with their current credit pools."""
+    centers = _cached_centers(enterprise)
+    api = api_manager.get_api_for_enterprise(enterprise)
+    if not centers or api is None:
+        return centers
+    try:
+        latest = {str(center.get("id")): center for center in await api.get_enterprise_cost_centers(enterprise)}
+    except Exception:
+        return centers
+    keys = ("state", "ai_credit_pool_enabled", "ai_credit_pool_state")
+    return [
+        {**center, **{key: latest[str(center.get("id"))].get(key) for key in keys}}
+        if str(center.get("id")) in latest else center
+        for center in centers
+    ]
 
 
 def _org_entry(org: str, snapshot: dict | None, settings: dict) -> dict:
@@ -140,7 +166,7 @@ async def list_org_owners(request: Request):
         snapshots.setdefault(org["login"].lower(), (org["login"], None))
     orgs = [_org_entry(org, snapshot, settings) for org, snapshot in snapshots.values()]
     return {
-        "limit_to_org_budget": settings["limit_to_org_budget"],
+        "member_budget_limit": settings["member_budget_limit"],
         "orgs": sorted(orgs, key=lambda entry: entry["org"].lower()),
     }
 
@@ -173,12 +199,12 @@ async def update_org_owner_setting(params: OrgOwnerSetting, request: Request):
 @router.put("/data/org-owner-budget-limit")
 async def update_org_budget_limit(params: OrgBudgetLimitSetting, request: Request):
     user = current_user(request, admin=True)
-    settings = set_limit_to_org_budget(params.enabled)
+    settings = set_member_budget_limit(params.mode)
     _append_audit_log({
         "timestamp": datetime.now(timezone.utc).isoformat(), "action": "set_org_owner_budget_limit",
-        "actor": user["login"], "enabled": params.enabled,
+        "actor": user["login"], "budget_limit": params.mode,
     })
-    return {"limit_to_org_budget": settings["limit_to_org_budget"]}
+    return {"member_budget_limit": settings["member_budget_limit"]}
 
 
 # ---------------------------------------------------------------------------
@@ -212,7 +238,9 @@ async def org_owner_dashboard(request: Request, org: str, period: str = "all", s
         budgets = cached_budgets(enterprise)
         budget_status = "unavailable"
     matched_org_budgets = org_budgets(budgets, org)
-    limit = org_budget_limit(matched_org_budgets) if settings["limit_to_org_budget"] else None
+    limit_mode = settings["member_budget_limit"]
+    org_amount = org_budget_limit(matched_org_budgets)
+    centers = await _centers_with_live_pools(enterprise) if limit_mode == LIMIT_ORG_AND_POOL else []
     read_only_reason = (
         "budgets_unavailable" if budget_status != "live"
         else "org_budget_missing" if not matched_org_budgets
@@ -230,6 +258,7 @@ async def org_owner_dashboard(request: Request, org: str, period: str = "all", s
             "login": login,
             "budgets": [_normalize(budget, "enterprise", enterprise) for budget in matches],
             "can_edit": read_only_reason is None and len(matches) <= 1,
+            "limit": member_budget_limit(limit_mode, org_amount, billing_cost_center(centers, login)) if matched_org_budgets else None,
         })
     require_org_owner(request, org)
     return {
@@ -244,8 +273,7 @@ async def org_owner_dashboard(request: Request, org: str, period: str = "all", s
         "ai_usage": _build_ai_usage_section(scoped_org_records(load_all_csv_records(CSV_TYPE_AI), enterprise, org, start, end, member_logins)),
         "usage": _build_usage_section(scoped_org_records(load_all_csv_records(CSV_TYPE_USAGE), enterprise, org, start, end, member_logins)),
         "org_budgets": [_normalize(budget, "enterprise", enterprise) for budget in matched_org_budgets],
-        "limit_to_org_budget": settings["limit_to_org_budget"],
-        "max_member_budget": limit,
+        "member_budget_limit": limit_mode,
         "budget_status": budget_status,
         "budget_checked_at": checked_at,
         "budget_read_only_reason": read_only_reason,
@@ -262,10 +290,20 @@ async def save_org_owner_user_budget(params: OrgOwnerUserBudget, request: Reques
     matched_org_budgets = org_budgets(budgets, org)
     if not matched_org_budgets:
         raise _code(403, "org_budget_missing")
-    if load_settings()["limit_to_org_budget"]:
-        limit = org_budget_limit(matched_org_budgets)
-        if limit is None or params.amount > limit:
-            raise _code(400, "exceeds_org_budget", limit=limit)
+    limit_mode = load_settings()["member_budget_limit"]
+    center = None
+    if limit_mode == LIMIT_ORG_AND_POOL:
+        center = billing_cost_center(_cached_centers(enterprise), login)
+        if center:
+            try:
+                center = {"name": center.get("name"), **await live_center(enterprise, str(center.get("id")))}
+            except HTTPException:
+                raise _code(503, "pool_unverified") from None
+            if center.get("state", "active") != "active":
+                center = None
+    limit = member_budget_limit(limit_mode, org_budget_limit(matched_org_budgets), center)
+    if limit and params.amount > limit["amount"]:
+        raise _code(400, "exceeds_budget_limit", limit=limit)
     matches = individual_credit_budgets(budgets, login)
     if len(matches) > 1 or (matches and not matches[0].get("id")):
         raise _code(409, "budget_ambiguous")

@@ -77,7 +77,7 @@ editing is disabled with a waste-prevention notice. Owners cannot assign other
 owners, manage public shares, change shared budgets, or access administrator endpoints.
 
 Every budget write checks the cap and membership against GitHub, rechecks local
-ownership, and resolves the matching user-scope AI credits budget on the server.
+ownership, applies the budget limit when it counts the credit pool, and resolves the matching user-scope AI credits budget on the server.
 The client cannot supply an arbitrary budget ID, scope, product, or enterprise
 outside its ownership. Incomplete budget reads and unverified cap or membership
 states block writes. Amounts are positive USD values per monthly billing cycle;
@@ -109,15 +109,17 @@ keeps the previous snapshot. They have no access by default. In the Org Owners
 dashboard an administrator turns on owner budget access per organization; the
 choice is stored in `data/org_owner_settings.json` and audited. Enabling is
 refused unless the org belongs to an enterprise and GitHub currently reports an
-organization-scope AI credits budget for it. The same file holds the global rule,
-on by default, that a member's individual budget cannot exceed the organization
-budget (the smallest one when several apply).
+organization-scope AI credits budget for it. The same file holds the global
+limit for budgets set by owners: none, the organization budget (default, the
+smallest one when several apply), or the organization budget plus the credit pool
+of the member's cost center. Only the last one also binds cost center owners.
 
 The org owner view shows the organization budget, billing records attributed to
 that organization, and member individual budgets. Every budget write checks, on
 GitHub, that the signed-in user is still an active org `admin`, that the target
-user is an active org member, and that the org budget still exists and is not
-exceeded when the limit is on; it then rechecks the local enablement. The client
+user is an active org member, that the org budget still exists and that the
+limit is not exceeded, reading the cost center credit pool live when it counts
+(the write is refused if the pool cannot be read); it then rechecks the local enablement. The client
 cannot supply a budget ID, scope, product or enterprise. Individual budgets are
 enterprise-wide, so an org owner, a cost center owner and an administrator may
 all change the same member's budget; the latest write applies and each write is

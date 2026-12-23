@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useI18n } from "../contexts/I18nContext";
 import { OwnerBudgetEditor, OwnerSection, OwnerUsageSections } from "./OwnerShared";
 import { useOwnerFormatters } from "../hooks/useOwnerFormatters";
+import { useBudgetLimitText } from "../hooks/useBudgetLimitText";
 import type { OrgOwnerDashboardData, OwnedOrg } from "../types";
 
 interface Props {
@@ -17,12 +18,20 @@ const BUDGET_MESSAGES = {
   org_owner_only: "orgOwner.ownerOnly",
   org_member_only: "orgOwner.memberOnly",
   membership_unverified: "orgOwner.membershipUnverified",
+  pool_unverified: "budgetLimit.poolUnverified",
+} as const;
+
+const LIMIT_MESSAGES = {
+  none: "orgOwner.limitOff",
+  org_budget: "orgOwner.limitOn",
+  org_budget_and_pool: "budgetLimit.rule",
 } as const;
 
 /** Organization owner view: org usage and member individual budgets. */
 export function OwnerOrgDashboard({ org, period }: Props) {
   const { t } = useI18n();
   const { money } = useOwnerFormatters();
+  const limitText = useBudgetLimitText();
   const [data, setData] = useState<OrgOwnerDashboardData | null>(null);
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
@@ -52,8 +61,6 @@ export function OwnerOrgDashboard({ org, period }: Props) {
   }, [org.org, period, scope, requestKey, t]);
 
   const avatars = new Map((data?.members ?? []).map((member) => [member.login.toLowerCase(), member.avatar_url]));
-  const limit = data?.max_member_budget ?? null;
-  const limitMessage = limit != null ? t("orgOwner.maxBudget").replace("{amount}", money(limit)) : undefined;
 
   const saveBudget = async (login: string, amount: number, hardLimit: boolean) => {
     const response = await fetch("/api/me/owned-org/user-budget", {
@@ -64,7 +71,7 @@ export function OwnerOrgDashboard({ org, period }: Props) {
     if (response.ok) return null;
     const result = await response.json().catch(() => ({}));
     const code = result.detail?.code as string | undefined;
-    if (code === "exceeds_org_budget") return t("orgOwner.maxBudget").replace("{amount}", money(result.detail.limit));
+    if (code === "exceeds_budget_limit") return limitText(result.detail.limit);
     return code && code in BUDGET_MESSAGES
       ? t(BUDGET_MESSAGES[code as keyof typeof BUDGET_MESSAGES])
       : t(response.status === 403 ? "orgOwner.accessDenied" : "ccOwner.budgetWriteFailed");
@@ -107,7 +114,7 @@ export function OwnerOrgDashboard({ org, period }: Props) {
           </div>}
           {data.org_budgets.length > 1 && <p className="cc-user-muted">{t("orgOwner.multipleOrgBudgets")}</p>}
         </> : <p className="cc-owner-budget-notice" role="status">{t("orgOwner.orgBudgetMissing")}</p>}
-        <p className="cc-owner-setting-description">{t(data.limit_to_org_budget ? "orgOwner.limitOn" : "orgOwner.limitOff")}</p>
+        <p className="cc-owner-setting-description">{t(LIMIT_MESSAGES[data.member_budget_limit])}</p>
         {data.budget_status !== "live" && <p className="settings-error" role="status">{t("ccOwner.budgetsUnavailable")}</p>}
       </OwnerSection>
       {tab === "usage" ? (
@@ -139,8 +146,6 @@ export function OwnerOrgDashboard({ org, period }: Props) {
             loading={loading}
             scopeLabel={`${data.org} · ${data.enterprise}`}
             confirmHint={t("orgOwner.budgetConfirmHint")}
-            maxAmount={limit}
-            maxAmountMessage={limitMessage}
             onSave={saveBudget}
             onChanged={() => setRefresh((value) => value + 1)}
           >
