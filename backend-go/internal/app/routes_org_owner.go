@@ -387,7 +387,7 @@ func orgoRequireOwner(c *Ctx, org string) (jx.M, jx.M, *ccoHTTPError) {
 	if herr != nil {
 		return nil, nil, herr
 	}
-	for _, entry := range OwnedOrgs(jx.Str(user["login"])) {
+	for _, entry := range OrgsOf(user) {
 		if strings.EqualFold(jx.Str(entry["org"]), org) {
 			return user, entry, nil
 		}
@@ -396,10 +396,14 @@ func orgoRequireOwner(c *Ctx, org string) (jx.M, jx.M, *ccoHTTPError) {
 }
 
 // orgoVerifyBudgetWrite checks the owner role and target membership live on GitHub.
+// A budget manager account has no GitHub role; its assignment and access level count instead.
 func orgoVerifyBudgetWrite(c *Ctx, org, login string) (jx.M, jx.M, *ccoHTTPError) {
 	user, entry, herr := orgoRequireOwner(c, org)
 	if herr != nil {
 		return nil, nil, herr
+	}
+	if isViewOnly(user) {
+		return nil, nil, orgoCode(403, "view_only")
 	}
 	ctx := c.R.Context()
 	name := jx.Str(entry["org"])
@@ -407,16 +411,18 @@ func orgoVerifyBudgetWrite(c *Ctx, org, login string) (jx.M, jx.M, *ccoHTTPError
 	if api == nil {
 		return nil, nil, orgoCode(503, "membership_unverified")
 	}
-	own, err := api.GetOrgMembership(ctx, name, jx.Str(user["login"]))
-	if err != nil {
-		return nil, nil, orgoCode(503, "membership_unverified")
+	if !isAccount(user) {
+		own, err := api.GetOrgMembership(ctx, name, jx.Str(user["login"]))
+		if err != nil {
+			return nil, nil, orgoCode(503, "membership_unverified")
+		}
+		if own == nil || own["role"] != "admin" || own["state"] != "active" {
+			return nil, nil, orgoCode(403, "org_owner_only")
+		}
 	}
 	target, err := api.GetOrgMembership(ctx, name, login)
 	if err != nil {
 		return nil, nil, orgoCode(503, "membership_unverified")
-	}
-	if own == nil || own["role"] != "admin" || own["state"] != "active" {
-		return nil, nil, orgoCode(403, "org_owner_only")
 	}
 	if target == nil || target["state"] != "active" {
 		return nil, nil, orgoCode(403, "org_member_only")
@@ -577,7 +583,7 @@ func orgoMyOrgs(c *Ctx) any {
 	if herr != nil {
 		return herr.resp()
 	}
-	return jx.M{"orgs": OwnedOrgs(jx.Str(user["login"]))}
+	return jx.M{"orgs": OrgsOf(user)}
 }
 
 func orgoDashboard(c *Ctx) any {
@@ -591,7 +597,7 @@ func orgoDashboard(c *Ctx) any {
 	if r := q.result(); r != nil {
 		return r
 	}
-	_, entry, herr := orgoRequireOwner(c, rawOrg)
+	user, entry, herr := orgoRequireOwner(c, rawOrg)
 	if herr != nil {
 		return herr.resp()
 	}
@@ -621,6 +627,8 @@ func orgoDashboard(c *Ctx) any {
 	}
 	var readOnly any
 	switch {
+	case isViewOnly(user):
+		readOnly = "view_only"
 	case budgetStatus != "live":
 		readOnly = "budgets_unavailable"
 	case len(matched) == 0:

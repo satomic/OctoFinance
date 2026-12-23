@@ -279,6 +279,10 @@ class AuthStore:
         # allow-list changes take effect without forcing a re-login.
         if info.get("auth_type") == "github":
             info = {**info, "is_admin": self.is_admin_login(info.get("login", ""))}
+        elif info.get("auth_type") == "account":
+            from .budget_managers import resolve_session
+
+            return resolve_session(info)
         return info
 
     def destroy_session(self, token: str | None) -> None:

@@ -1,8 +1,9 @@
 """
 Authentication for OctoFinance.
 
-Two login paths:
+Three login paths:
   * Local username/password (super admin) — credentials in data/auth.json
+  * Local username/password (budget manager accounts) — data/budget_managers.json
   * GitHub OAuth SSO — app config in data/oauth.json
 
 Sessions are JSON-persisted (data/auth_sessions.json) so a backend restart does
@@ -16,10 +17,10 @@ from urllib.parse import urlencode
 
 import httpx
 from fastapi import APIRouter, Cookie, Request, Response
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel
 
-from ..services import audit_log
+from ..services import audit_log, budget_managers
 from ..services.auth_store import auth_store
 from ..services.github_host import DEFAULT_HOST, api_base_url, normalize_host, web_base_url
 
@@ -60,6 +61,13 @@ NON_ADMIN_PATH_PREFIXES = (
     "/api/auth/",
     "/api/me/",
     "/api/budget-requests",
+    "/api/help/",
+)
+
+# The part of the above that budget manager accounts (no GitHub identity) may use.
+ACCOUNT_PATH_PREFIXES = (
+    "/api/auth/",
+    "/api/me/owned-",
     "/api/help/",
 )
 
@@ -139,6 +147,7 @@ def _public_user(session: dict | None) -> dict | None:
         "auth_type": session.get("auth_type", "local"),
         "is_admin": bool(session.get("is_admin")),
         "github_id": session.get("github_id"),
+        "must_change_password": bool(session.get("must_change_password")),
     }
 
 
@@ -162,6 +171,11 @@ class SetupParams(BaseModel):
 class LoginParams(BaseModel):
     username: str
     password: str
+
+
+class ChangePasswordParams(BaseModel):
+    current_password: str
+    new_password: str
 
 
 class OAuthConfigParams(BaseModel):
@@ -232,6 +246,9 @@ async def auth_login(params: LoginParams, request: Request, response: Response):
     if auth_data is None:
         return {"error": "No credentials configured. Please set up first."}
 
+    if params.username.strip().lower() != str(auth_data["username"]).lower():
+        return _account_login(params, request, response)
+
     if params.username.strip() != auth_data["username"] or not auth_store.verify_password(
         params.password, auth_data["password_hash"], auth_data["salt"]
     ):
@@ -246,6 +263,42 @@ async def auth_login(params: LoginParams, request: Request, response: Response):
     )
     audit_log.record("login", auth_data["username"], method="local", is_admin=True)
     _set_session_cookie(response, token, request)
+    return {"ok": True}
+
+
+def _account_login(params: LoginParams, request: Request, response: Response) -> dict:
+    """Sign in a budget manager account (services/budget_managers.py)."""
+    username = params.username.strip()
+    try:
+        account = budget_managers.authenticate(username, params.password)
+    except budget_managers.AccountError as error:
+        audit_log.record("login_failed", username or "anonymous", method="account", reason=str(error))
+        return {"error": "Invalid username or password.", "code": str(error)}
+    _start_account_session(account, request, response)
+    audit_log.record("login", budget_managers.session_login(account["username"]), method="account", is_admin=False)
+    return {"ok": True}
+
+
+def _start_account_session(account: dict, request: Request, response: Response) -> None:
+    token = auth_store.create_session(
+        login=budget_managers.session_login(account["username"]), name=account["display_name"],
+        auth_type=budget_managers.AUTH_TYPE, is_admin=False,
+    )
+    _set_session_cookie(response, token, request)
+
+
+@router.post("/change-password")
+async def change_password(params: ChangePasswordParams, request: Request, response: Response):
+    """Budget manager accounts change their own password; other sessions of the account end."""
+    user = require_user(request)
+    if not user or user.get("auth_type") != budget_managers.AUTH_TYPE:
+        return JSONResponse(status_code=403, content={"error": "Only budget manager accounts have a password here."})
+    try:
+        account = budget_managers.change_password(user["login"], params.current_password, params.new_password)
+    except budget_managers.AccountError as error:
+        return JSONResponse(status_code=400, content={"code": str(error)})
+    _start_account_session(account, request, response)
+    audit_log.record("change_password", user["login"])
     return {"ok": True}
 
 

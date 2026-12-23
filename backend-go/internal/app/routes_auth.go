@@ -73,12 +73,13 @@ func publicUser(session jx.M) any {
 		return nil
 	}
 	return jx.M{
-		"login":      jx.GetStr(session, "login"),
-		"name":       jx.GetStr(session, "name"),
-		"avatar_url": jx.GetStr(session, "avatar_url"),
-		"auth_type":  jx.GetStr(session, "auth_type", "local"),
-		"is_admin":   jx.GetBool(session, "is_admin"),
-		"github_id":  session["github_id"],
+		"login":                jx.GetStr(session, "login"),
+		"name":                 jx.GetStr(session, "name"),
+		"avatar_url":           jx.GetStr(session, "avatar_url"),
+		"auth_type":            jx.GetStr(session, "auth_type", "local"),
+		"is_admin":             jx.GetBool(session, "is_admin"),
+		"github_id":            session["github_id"],
+		"must_change_password": jx.GetBool(session, "must_change_password"),
 	}
 }
 
@@ -166,6 +167,9 @@ func authLogin(c *Ctx) any {
 		return jx.M{"error": "No credentials configured. Please set up first."}
 	}
 	stored := jx.Str(creds["username"])
+	if !strings.EqualFold(strings.TrimSpace(*body.Username), stored) {
+		return authAccountLogin(c, *body.Username, *body.Password)
+	}
 	if strings.TrimSpace(*body.Username) != stored ||
 		!Auth.VerifyPassword(*body.Password, jx.Str(creds["password_hash"]), jx.Str(creds["salt"])) {
 		attempted := strings.TrimSpace(*body.Username)

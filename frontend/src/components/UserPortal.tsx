@@ -22,21 +22,26 @@ interface Props {
 /**
  * Layout shown to regular (non-admin) GitHub SSO users.
  * Scoped strictly to the signed-in user's own data plus the budget request flow.
+ * Budget manager accounts have no GitHub data of their own and only get the owner views.
  */
 export function UserPortal({ user, version, update, onLogout }: Props) {
   const { t } = useI18n();
   const ui = useUIState();
   const period = ui.periodMode ?? "all";
+  const isAccount = user.auth_type === "account";
   const [tab, setTab] = useState<"usage" | "budget">("usage");
   const [ownedCenters, setOwnedCenters] = useState<OwnedCostCenter[]>([]);
   const [ownedOrgs, setOwnedOrgs] = useState<OwnedOrg[]>([]);
   const [selectedRole, setSelectedRole] = useState("");
   const [rolesError, setRolesError] = useState(false);
+  const [rolesLoaded, setRolesLoaded] = useState(false);
 
   useEffect(() => {
     let disposed = false;
     const loadList = async <T,>(url: string, key: string): Promise<T[]> => {
       const response = await fetch(url);
+      // Signed out by an administrator or a new password
+      if (response.status === 401) onLogout();
       if (!response.ok) throw new Error("Unable to load roles");
       return (await response.json())[key];
     };
@@ -48,24 +53,30 @@ export function UserPortal({ user, version, update, onLogout }: Props) {
       if (disposed) return;
       setOwnedCenters(centers.status === "fulfilled" ? centers.value : []);
       setOwnedOrgs(orgs.status === "fulfilled" ? orgs.value : []);
+      setRolesLoaded(true);
       setRolesError(centers.status === "rejected" || orgs.status === "rejected");
     };
     loadRoles();
     window.addEventListener("focus", loadRoles);
     const timer = window.setInterval(loadRoles, 60000);
     return () => { disposed = true; window.removeEventListener("focus", loadRoles); window.clearInterval(timer); };
-  }, [user.login]);
+  }, [user.login, onLogout]);
 
   const centerRole = (center: OwnedCostCenter) => JSON.stringify(["cost_center", center.enterprise, center.id]);
   const orgRole = (org: OwnedOrg) => JSON.stringify(["org", org.org]);
-  const selectedCenter = ownedCenters.find((center) => centerRole(center) === selectedRole);
-  const selectedOrg = ownedOrgs.find((org) => orgRole(org) === selectedRole);
+  const roles = [...ownedCenters.map(centerRole), ...ownedOrgs.map(orgRole)];
+  const activeRole = roles.includes(selectedRole) ? selectedRole : isAccount ? roles[0] ?? "" : "";
+  const selectedCenter = ownedCenters.find((center) => centerRole(center) === activeRole);
+  const selectedOrg = ownedOrgs.find((org) => orgRole(org) === activeRole);
+  const centerLabel = isAccount ? t("csvDash.costCenter") : t("ccOwner.owner");
+  const orgLabel = isAccount ? t("orgOwnerAdmin.colOrg") : t("orgOwner.owner");
   const roleCount = ownedCenters.length + ownedOrgs.length;
 
   // Links from the help assistant (and #/... URL hashes)
   useNavigationHandler(useCallback((path: string[]) => {
     const [section, item = ""] = path;
     if (section === "me" && (item === "usage" || item === "budget")) {
+      if (isAccount) return false;
       setSelectedRole("");
       setTab(item);
       flashAnchor(`me/${item}`);
@@ -81,13 +92,13 @@ export function UserPortal({ user, version, update, onLogout }: Props) {
       return true;
     }
     return false;
-  }, [roleCount]));
+  }, [roleCount, isAccount]));
 
   const helpPage = selectedCenter
     ? `Cost center owner view: ${selectedCenter.name} (${selectedCenter.enterprise})`
     : selectedOrg
     ? `Organization owner view: ${selectedOrg.org} (${selectedOrg.enterprise})`
-    : tab === "usage" ? "My Usage" : "Budget Requests";
+    : isAccount ? "Budget manager account without assignments" : tab === "usage" ? "My Usage" : "Budget Requests";
 
   return (
     <div className="app">
@@ -96,26 +107,26 @@ export function UserPortal({ user, version, update, onLogout }: Props) {
           <span className="app-title">OctoFinance</span>
           {version && <span className="app-version">v{version}</span>}
           <span className="status-dot green" />
-          <span className="status-text">{t("me.portalTitle")}</span>
+          <span className="status-text">{t(isAccount ? "budgetManager.portalTitle" : "me.portalTitle")}</span>
         </div>
         <div className="status-right">
           {roleCount > 0 && <select
             className="cc-native-select cc-role-select"
             data-help-anchor="me/role"
             aria-label={t("ccOwner.switchRole")}
-            value={selectedCenter || selectedOrg ? selectedRole : ""}
+            value={activeRole}
             onChange={(event) => setSelectedRole(event.target.value)}
           >
-            <option value="">{t("ccOwner.personal")}</option>
-            {ownedCenters.length > 0 && <optgroup label={t("ccOwner.owner")}>
-              {ownedCenters.map((center) => <option key={centerRole(center)} value={centerRole(center)}>{t("ccOwner.owner")}: {center.name} ({center.enterprise})</option>)}
+            {!isAccount && <option value="">{t("ccOwner.personal")}</option>}
+            {ownedCenters.length > 0 && <optgroup label={centerLabel}>
+              {ownedCenters.map((center) => <option key={centerRole(center)} value={centerRole(center)}>{centerLabel}: {center.name} ({center.enterprise})</option>)}
             </optgroup>}
-            {ownedOrgs.length > 0 && <optgroup label={t("orgOwner.owner")}>
-              {ownedOrgs.map((org) => <option key={orgRole(org)} value={orgRole(org)}>{t("orgOwner.owner")}: {org.org} ({org.enterprise})</option>)}
+            {ownedOrgs.length > 0 && <optgroup label={orgLabel}>
+              {ownedOrgs.map((org) => <option key={orgRole(org)} value={orgRole(org)}>{orgLabel}: {org.org} ({org.enterprise})</option>)}
             </optgroup>}
           </select>}
           <PeriodToggle value={period} onChange={(v) => ui.patch({ periodMode: v })} />
-          {!selectedCenter && !selectedOrg && <div className="view-toggle">
+          {!isAccount && !selectedCenter && !selectedOrg && <div className="view-toggle">
             <button
               className={`btn btn-small btn-toggle ${tab === "usage" ? "btn-toggle-active" : ""}`}
               data-help-anchor="me/usage"
@@ -153,8 +164,9 @@ export function UserPortal({ user, version, update, onLogout }: Props) {
         <main className="main-content">
           <div className="unified-dashboard">
             {rolesError && <p className="settings-error" role="alert">{t("ccOwner.loadFailed")}</p>}
-            {selectedCenter ? <OwnerCostCenterDashboard key={`${selectedRole}:${period}`} center={selectedCenter} period={period} />
-              : selectedOrg ? <OwnerOrgDashboard key={`${selectedRole}:${period}`} org={selectedOrg} period={period} />
+            {selectedCenter ? <OwnerCostCenterDashboard key={`${activeRole}:${period}`} center={selectedCenter} period={period} isAccount={isAccount} />
+              : selectedOrg ? <OwnerOrgDashboard key={`${activeRole}:${period}`} org={selectedOrg} period={period} isAccount={isAccount} />
+              : isAccount ? rolesLoaded && !rolesError && <div className="dashboard-empty">{t("budgetManager.noScopes")}</div>
               : tab === "usage" ? <MyDashboard period={period} /> : <BudgetRequestPanel />}
           </div>
         </main>

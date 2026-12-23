@@ -12,7 +12,7 @@ OctoFinance implements a strict human-in-the-loop pattern for all destructive or
 
 2. **Explicit confirmation** — recommendations are stored in the Action Panel showing affected users, organization and estimated savings. An administrator must click "Approve & Execute" or "Reject".
 
-3. **Budget changes require authorization**: regular users can only request budgets. Administrators approve these requests. A cost center owner may directly create or update a current member's individual Copilot AI credits budget only while that center's AI Credit Cap is verified as enabled on GitHub. An organization owner may do the same for current org members only after an administrator enables it for that org, and only while the org has an AI credits budget on GitHub.
+3. **Budget changes require authorization**: regular users can only request budgets. Administrators approve these requests. A cost center owner may directly create or update a current member's individual Copilot AI credits budget only while that center's AI Credit Cap is verified as enabled on GitHub. An organization owner may do the same for current org members only after an administrator enables it for that org, and only while the org has an AI credits budget on GitHub. A budget manager account needs an administrator's assignment to the org or cost center with *Can edit* access, under the same conditions.
 
 4. **Audit trail** — changes are logged in `data/audit_log.json` with time, action and the signed-in user: sign-ins (including failures), SSO/PAT/sync/AI chat settings, manual syncs and CSV imports, report sharing, cost center and organization owner changes, owner budget writes, budget requests, recommendation decisions, and every write made by an AI Chat tool (tool name, arguments and outcome). Values under secret-looking keys (token, password, secret) are masked before writing. Only administrators can read it, in **Dashboard › Audit Log** (`GET /api/data/audit-log`). Budget decisions carry their own append-only history in `data/budget_requests.json` (who, when, amount, comment, and the GitHub sync outcome), surfaced in the **Approval History** tab.
 
@@ -124,6 +124,26 @@ cannot supply a budget ID, scope, product or enterprise. Individual budgets are
 enterprise-wide, so an org owner, a cost center owner and an administrator may
 all change the same member's budget; the latest write applies and each write is
 audited. Disabling an org removes the role on the next request.
+
+### Budget Manager Accounts
+
+Accounts for people without a GitHub account are created by administrators only
+and stored in `data/budget_managers.json` (PBKDF2-SHA256 hash and salt, never the
+password). Their session login is `local:<username>`; GitHub logins cannot contain
+a colon, so an account never inherits the rights or data of a GitHub user of the
+same name, nor the reverse.
+
+- They reach only `/api/auth/*`, `/api/me/owned-*` and the help assistant. The
+  assignment is read from disk on every request; budget writes also need the
+  *Can edit* access, and check the target's membership and all limits on GitHub.
+- The generated initial password is returned once and must be replaced before
+  anything else is accessible. New passwords need at least 10 characters.
+- Five failed attempts lock a username for five minutes, whether it exists or
+  not. The administrator login is not locked, so nobody can shut the
+  administrator out; choose a strong password for it.
+- Disabling, deleting, or a new password ends every session of the account.
+- These accounts are not covered by your GitHub SSO or offboarding process:
+  disable them when someone leaves.
 
 ### Owner Report Downloads
 

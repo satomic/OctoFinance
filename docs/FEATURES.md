@@ -85,6 +85,7 @@ Admins who run the same multi-dimensional analyses again and again can keep thos
 Two sign-in paths, both landing on the same session model:
 
 - **Local admin** — username/password, PBKDF2-SHA256 (100,000 iterations), created on first visit. Stored in `data/auth.json`.
+- **Budget manager accounts** — username/password for people without a GitHub account, created by an administrator and limited to assigned organizations and cost centers. Stored in `data/budget_managers.json`.
 - **GitHub SSO** — standard OAuth App flow (`/api/auth/github/login` → GitHub → `/api/auth/github/callback`). Configured in **Settings → GitHub SSO** or via `GITHUB_OAUTH_CLIENT_ID` / `GITHUB_OAUTH_CLIENT_SECRET` / `GITHUB_OAUTH_CALLBACK_URL`. Stored in `data/oauth.json`.
 
 | Role | How it is determined | Scope |
@@ -93,8 +94,9 @@ Two sign-in paths, both landing on the same session model:
 | **Regular user** | Any other GitHub account | Personal portal only — their own data plus budget requests |
 | **Cost center owner** | A regular user an administrator marked as owner of a cost center | Personal portal plus that center's usage and member budgets |
 | **Organization owner** | A GitHub owner of an organization, after an administrator enables the organization | Personal portal plus that organization's usage and member budgets |
+| **Budget manager** | An account created in OctoFinance, no GitHub account needed | Owner views of the assigned organizations and cost centers, edit or view-only; no personal portal |
 
-Role enforcement is server-side in `main.py`'s auth middleware: non-admins may only reach `/api/auth/*`, `/api/me/*` and `/api/budget-requests`; everything else returns `403`. Setting **Allow any GitHub user to sign in** to off restricts login to admins and PAT owners.
+Role enforcement is server-side in `main.py`'s auth middleware: non-admins may only reach `/api/auth/*`, `/api/me/*` and `/api/budget-requests`; everything else returns `403`. Budget manager accounts only reach `/api/auth/*`, `/api/me/owned-*` and the help assistant, and only `/api/auth/*` until the initial password is replaced. Setting **Allow any GitHub user to sign in** to off restricts login to admins and PAT owners.
 
 Sessions are JSON-persisted in `data/auth_sessions.json` and re-read from disk on a cache miss, so a backend restart does not log everyone out and multiple uvicorn workers sharing a data directory see the same sessions. OAuth CSRF state lives in `data/auth_oauth_states.json` for the same reason.
 
@@ -249,6 +251,7 @@ Scheduled syncs run unattended. Before this, a PAT that expired or lost a permis
 - Org owners pick the organization in the same role selector as cost center owners. The view shows the org budget, usage with a scope switch (**Billed to this org**, which matches the bill and the org budget, or **All usage by members**, whichever org is billed), and a member budget editor
 - Every budget save re-checks on GitHub that the user is still an active org owner, the target an active member, and the org budget still exists and the limit, including the live credit pool when it counts, is not exceeded. Budgets are enterprise-level individual budgets; when several owners or administrators change the same member, the latest save applies
 - **Download AI credits CSV** in the organization owner and cost center owner views exports the rows behind the view (one per user, day and model, GitHub's report columns) for the selected period and scope. Rows billed to other organizations carry no repository name
+- **Budget manager accounts** (same tab) let people without a GitHub account use the owner views: per account **Can edit** or **View only**, assigned organizations and cost centers, one-time initial password, lockout after 5 failed sign-ins, immediate sign-out on disable, reset or delete
 - Settings live in `data/org_owner_settings.json`; snapshots in `data/org_owners/{org}_latest.json`
 
 ## Audit Log
@@ -316,6 +319,7 @@ Scheduled syncs run unattended. Before this, a PAT that expired or lost a permis
 | `/api/auth/setup` | POST | public | First-time local credential setup |
 | `/api/auth/login` | POST | public | Login with username/password |
 | `/api/auth/logout` | POST | any user | Clear session |
+| `/api/auth/change-password` | POST | budget manager | Change the own password; ends other sessions of the account |
 | `/api/auth/github/login` | GET | public | Redirect to GitHub OAuth consent |
 | `/api/auth/github/callback` | GET | public | OAuth callback — exchange code, start session |
 | `/api/auth/github/config` | GET/PUT | admin | Read/update OAuth App settings and admin allow-list |
@@ -368,6 +372,9 @@ Scheduled syncs run unattended. Before this, a PAT that expired or lost a permis
 | `/api/data/org-owners` | GET | admin | Every organization with owners, members, enterprise, org budget and owner budget access |
 | `/api/data/org-owner-setting` | PUT | admin | Turn owner budget access on/off for an organization (on requires an org budget) |
 | `/api/data/org-owner-budget-limit` | PUT | admin | Global limit for budgets set by owners (`mode`: `none`, `org_budget`, `org_budget_and_pool`) |
+| `/api/data/budget-managers` | GET/POST | admin | List budget manager accounts with assignable scopes; create one (returns the initial password once) |
+| `/api/data/budget-managers/{username}` | PUT/DELETE | admin | Change access, assignments or enabled state; delete |
+| `/api/data/budget-managers/{username}/reset-password` | POST | admin | New initial password; signs the account out |
 | `/api/data/user-roster` | GET | admin | Every known GitHub user (`login`, `name`), used by the browser's demo mode to know which strings to alias |
 | `/api/data/orgs` | GET | admin | All discovered organizations, grouped by enterprise |
 | `/api/data/overview` | GET | admin | Global overview (seats, costs, waste) |
@@ -431,6 +438,7 @@ PATs and settings are managed through the web UI (**Settings** modal):
 | File | Contents |
 |------|----------|
 | `data/auth.json` | Local admin credentials (PBKDF2 hash + salt) |
+| `data/budget_managers.json` | Budget manager accounts: PBKDF2 hash + salt, access and assignments |
 | `data/oauth.json` | GitHub OAuth App config + admin allow-list |
 | `data/auth_sessions.json` | Active login sessions |
 | `data/auth_oauth_states.json` | Short-lived OAuth CSRF states |

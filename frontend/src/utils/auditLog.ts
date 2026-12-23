@@ -20,7 +20,8 @@ export const CATEGORY_COLORS: Record<AuditCategory, string> = {
 };
 
 const CATEGORY_BY_ACTION: Record<string, AuditCategory> = {
-  auth_setup: "auth", login: "auth", login_failed: "auth", logout: "auth",
+  auth_setup: "auth", login: "auth", login_failed: "auth", logout: "auth", change_password: "auth",
+  create_budget_manager: "settings", update_budget_manager: "settings", reset_budget_manager_password: "settings", delete_budget_manager: "settings",
   update_sso_config: "settings", add_pat: "settings", update_pat: "settings", delete_pat: "settings",
   update_sync_settings: "settings", update_chat_auth: "settings",
   start_sync: "data", upload_csv: "data", fetch_csv: "data",
@@ -69,6 +70,7 @@ export function describe(
     user: str(entry.user_login || entry.login),
     amount,
     label: str(entry.label),
+    account: str(entry.username),
     dataset: str(entry.dataset),
     file: str(entry.filename),
     rows: str(entry.new_rows ?? 0),
@@ -97,7 +99,8 @@ export function describe(
 
 // Every sentence template key (value unused; it only marks the key as known).
 export const KNOWN_TEMPLATES: Record<string, true> = Object.fromEntries([
-  "auth_setup", "login", "login_failed", "logout",
+  "auth_setup", "login", "login_failed", "logout", "change_password",
+  "create_budget_manager", "update_budget_manager", "reset_budget_manager_password", "delete_budget_manager",
   "update_sso_config", "add_pat", "update_pat", "update_pat_token", "delete_pat", "update_sync_settings", "update_chat_auth",
   "start_sync_all", "start_sync_dataset", "start_sync_org", "upload_csv", "fetch_csv",
   "set_cost_center_share", "set_cost_center_share_new", "delete_cost_center_share",

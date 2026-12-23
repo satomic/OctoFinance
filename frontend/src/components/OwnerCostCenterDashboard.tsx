@@ -8,9 +8,11 @@ import type { OwnedCostCenter, OwnerDashboardData } from "../types";
 interface Props {
   center: OwnedCostCenter;
   period: "all" | "current_month";
+  isAccount: boolean;
 }
 
 const BUDGET_MESSAGES = {
+  view_only: "budgetManager.viewOnly",
   cap_admin_only: "ccOwner.capAdminOnly",
   cap_off: "ccOwner.capOffReadOnly",
   cap_unknown: "ccOwner.capUnknownReadOnly",
@@ -21,7 +23,7 @@ const BUDGET_MESSAGES = {
   budget_write_failed: "ccOwner.budgetWriteFailed",
 } as const;
 
-export function OwnerCostCenterDashboard({ center, period }: Props) {
+export function OwnerCostCenterDashboard({ center, period, isAccount }: Props) {
   const { t } = useI18n();
   const { number } = useOwnerFormatters();
   const limitText = useBudgetLimitText();
@@ -85,7 +87,7 @@ export function OwnerCostCenterDashboard({ center, period }: Props) {
   return (
     <div className="csv-dashboard cc-owner-dashboard">
       <div className="csv-filters cc-owner-toolbar">
-        <div className="cc-owner-heading"><h2>{center.name}</h2><span className="cc-user-muted">{center.enterprise} · {t("ccOwner.owner")}</span></div>
+        <div className="cc-owner-heading"><h2>{center.name}</h2><span className="cc-user-muted">{center.enterprise} · {t(isAccount ? "budgetManager.role" : "ccOwner.owner")}</span></div>
         <div className="cc-owner-toolbar-actions">
           <div className="view-toggle">
             <button className={`btn btn-small btn-toggle ${tab === "usage" ? "btn-toggle-active" : ""}`} onClick={() => setTab("usage")}>{t("ccOwner.usage")}</button>

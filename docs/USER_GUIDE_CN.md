@@ -498,6 +498,16 @@ Org 负责人在与 Cost Center Owner 相同的角色选择器中选择 `Org 负
 
 ![带 org 预算上限提示的成员预算确认框](../images/budget_limit_editor_en.png)
 
+### 2.7 没有 GitHub 账号的预算管理员
+
+助理、财务等没有 GitHub 账号的人也可以管理预算。管理员打开 **Dashboard > Org 负责人 > 预算管理员账号**，点击 **新增账号**，选择 **可编辑** 或 **只读**，并指派 org 和成本中心。初始密码只显示一次，首次登录时必须修改。
+
+![Org 负责人页签中的预算管理员账号](../images/budget_manager_accounts_en.png)
+
+对方用用户名和密码登录，只能看到被指派的范围，界面与负责人相同。2.4 和 2.6 的规则同样适用，org 预算本身仍只有管理员能修改。调整指派范围立即生效；停用、删除或重置密码会让该账号立即退出登录。审计日志中显示为 `local:<用户名>`。
+
+![没有 GitHub 账号的预算管理员看到的界面](../images/budget_manager_view_en.png)
+
 <a id="user"></a>
 ## 第三章：普通用户
 

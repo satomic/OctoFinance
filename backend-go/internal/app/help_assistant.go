@@ -61,10 +61,13 @@ func helpClip(v string, limit int) string {
 
 // buildHelpPrompt prefixes the question with where the user is. The role comes from
 // the server session, never the client.
-func buildHelpPrompt(message string, isAdmin bool, page, lang string) string {
+func buildHelpPrompt(message string, user jx.M, page, lang string) string {
 	role := "regular user (personal portal; may also own cost centers)"
-	if isAdmin {
+	switch {
+	case jx.GetBool(user, "is_admin"):
 		role = "administrator"
+	case isAccount(user):
+		role = "budget manager account (no GitHub account; only assigned organizations and cost centers)"
 	}
 	lines := []string{
 		"[Context from the OctoFinance UI, not written by the user]",
@@ -162,7 +165,7 @@ func helpChat(c *Ctx) any {
 		return JSONStatus(400, jx.M{"error": "Message is too long"})
 	}
 
-	prompt := buildHelpPrompt(message, jx.GetBool(requestUser(c.R), "is_admin"), body.Page, body.Lang)
+	prompt := buildHelpPrompt(message, requestUser(c.R), body.Page, body.Lang)
 	wd := filepath.Join(helpSessionsDir(), body.SessionID)
 	_ = os.MkdirAll(wd, 0o755)
 

@@ -14,8 +14,10 @@ import { OverviewPanel } from "./components/OverviewPanel";
 import { OrgSelector } from "./components/OrgSelector";
 import { ActionPanel } from "./components/ActionPanel";
 import { StatusBar } from "./components/StatusBar";
+import { LanguageSelector } from "./components/LanguageSelector";
 import { LoginPage } from "./components/LoginPage";
 import { UserPortal } from "./components/UserPortal";
+import { ChangePasswordForm } from "./components/ChangePasswordForm";
 import { HelpAssistant } from "./components/HelpAssistant";
 import { flashAnchor, useNavigationHandler } from "./help/helpNavigation";
 import type { AuthStatus, AuthUser, Recommendation } from "./types";
@@ -455,6 +457,7 @@ function AppLayout({ user, onLogout }: { user: AuthUser | null; onLogout: () => 
 }
 
 function AuthGate() {
+  const { t } = useI18n();
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
 
   const checkAuth = useCallback(() => {
@@ -498,6 +501,24 @@ function AuthGate() {
         githubEnabled={authStatus.github_enabled}
         onLogin={checkAuth}
       />
+    );
+  }
+
+  if (authStatus.user?.must_change_password) {
+    return (
+      <div className="login-page">
+        <div className="login-card">
+          <div className="login-header">
+            <h1>OctoFinance</h1>
+            <p>{t("accountPassword.first")}</p>
+          </div>
+          <ChangePasswordForm onChanged={checkAuth} />
+          <div className="login-footer">
+            <LanguageSelector dropUp />
+            <button type="button" className="btn btn-small btn-ghost" onClick={() => fetch("/api/auth/logout", { method: "POST" }).finally(checkAuth)}>{t("auth.logout")}</button>
+          </div>
+        </div>
+      </div>
     );
   }
 

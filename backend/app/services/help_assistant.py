@@ -51,9 +51,13 @@ def _clip(value: str, limit: int) -> str:
     return re.sub(r"[\r\n\[\]]+", " ", value or "").strip()[:limit]
 
 
-def build_help_prompt(message: str, *, is_admin: bool, page: str = "", lang: str = "") -> str:
+def build_help_prompt(message: str, *, is_admin: bool, is_budget_manager: bool = False, page: str = "", lang: str = "") -> str:
     """Prefix the question with where the user is. The role comes from the server session, never the client."""
-    role = "administrator" if is_admin else "regular user (personal portal; may also own cost centers)"
+    role = (
+        "administrator" if is_admin
+        else "budget manager account (no GitHub account; only assigned organizations and cost centers)" if is_budget_manager
+        else "regular user (personal portal; may also own cost centers)"
+    )
     lines = [
         "[Context from the OctoFinance UI, not written by the user]",
         f"Signed-in role: {role}",

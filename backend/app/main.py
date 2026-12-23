@@ -13,10 +13,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from .routers import actions, auth, budget_requests, chat, cost_center_owner, data, help, me, org_owner, pats, prompts, sessions, share, sync
+from .routers import actions, auth, budget_managers, budget_requests, chat, cost_center_owner, data, help, me, org_owner, pats, prompts, sessions, share, sync
 from .routers.auth import (
     ADMIN_ONLY_PATHS,
     AUTH_PUBLIC_PATHS,
+    ACCOUNT_PATH_PREFIXES,
     NON_ADMIN_PATH_PREFIXES,
     get_current_user,
 )
@@ -156,6 +157,7 @@ app.include_router(auth.router, prefix="/api")
 app.include_router(me.router, prefix="/api")
 app.include_router(cost_center_owner.router, prefix="/api")
 app.include_router(org_owner.router, prefix="/api")
+app.include_router(budget_managers.router, prefix="/api")
 app.include_router(budget_requests.router, prefix="/api")
 app.include_router(chat.router, prefix="/api")
 app.include_router(help.router, prefix="/api")
@@ -216,6 +218,8 @@ async def auth_middleware(request: Request, call_next):
     - Public auth endpoints are always reachable.
     - Any logged-in user may reach their own data (/api/me/*) and the budget
       request workflow (/api/budget-requests).
+    - Budget manager accounts have no GitHub identity: they only reach the owner
+      views, and nothing but /api/auth/* until they replaced their initial password.
     - Everything else requires an administrator session.
     """
     path = request.url.path
@@ -233,4 +237,9 @@ async def auth_middleware(request: Request, call_next):
                 return JSONResponse(
                     status_code=403, content={"error": "Administrator access required"}
                 )
+            if user.get("auth_type") == "account":
+                if user["must_change_password"] and not path.startswith("/api/auth/"):
+                    return JSONResponse(status_code=403, content={"error": "Password change required"})
+                if not any(path.startswith(prefix) for prefix in ACCOUNT_PATH_PREFIXES):
+                    return JSONResponse(status_code=403, content={"error": "Not available for this account"})
     return await call_next(request)

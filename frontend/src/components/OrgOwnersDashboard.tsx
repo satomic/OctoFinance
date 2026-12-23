@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useI18n } from "../contexts/I18nContext";
 import { useDatasetSync } from "../hooks/useData";
+import { BudgetManagers } from "./BudgetManagers";
 import { OwnerSection } from "./OwnerShared";
 import type { MemberBudgetLimitMode, OrgOwnerAdminEntry } from "../types";
 
@@ -157,6 +158,7 @@ export function OrgOwnersDashboard({ refreshKey }: Props) {
             })}</tbody>
           </table></div>}
       </OwnerSection>
+      <BudgetManagers refreshKey={refreshKey + reload} />
     </div>
   );
 }

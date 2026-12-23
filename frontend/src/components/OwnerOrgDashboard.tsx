@@ -8,9 +8,11 @@ import type { OrgOwnerDashboardData, OwnedOrg } from "../types";
 interface Props {
   org: OwnedOrg;
   period: "all" | "current_month";
+  isAccount: boolean;
 }
 
 const BUDGET_MESSAGES = {
+  view_only: "budgetManager.viewOnly",
   budgets_unavailable: "ccOwner.budgetsUnavailable",
   org_budget_missing: "orgOwner.orgBudgetMissing",
   budget_ambiguous: "ccOwner.budgetAmbiguous",
@@ -28,7 +30,7 @@ const LIMIT_MESSAGES = {
 } as const;
 
 /** Organization owner view: org usage and member individual budgets. */
-export function OwnerOrgDashboard({ org, period }: Props) {
+export function OwnerOrgDashboard({ org, period, isAccount }: Props) {
   const { t } = useI18n();
   const { money } = useOwnerFormatters();
   const limitText = useBudgetLimitText();
@@ -89,7 +91,7 @@ export function OwnerOrgDashboard({ org, period }: Props) {
   return (
     <div className="csv-dashboard cc-owner-dashboard">
       <div className="csv-filters cc-owner-toolbar">
-        <div className="cc-owner-heading"><h2>{data.org}</h2><span className="cc-user-muted">{data.enterprise} · {t("orgOwner.owner")}</span></div>
+        <div className="cc-owner-heading"><h2>{data.org}</h2><span className="cc-user-muted">{data.enterprise} · {t(isAccount ? "budgetManager.role" : "orgOwner.owner")}</span></div>
         <div className="cc-owner-toolbar-actions">
           <div className="view-toggle">
             <button className={`btn btn-small btn-toggle ${tab === "usage" ? "btn-toggle-active" : ""}`} onClick={() => setTab("usage")}>{t("orgOwner.usage")}</button>
@@ -145,7 +147,7 @@ export function OwnerOrgDashboard({ org, period }: Props) {
             canEdit={data.budget_status === "live" && !reason}
             loading={loading}
             scopeLabel={`${data.org} · ${data.enterprise}`}
-            confirmHint={t("orgOwner.budgetConfirmHint")}
+            confirmHint={t(isAccount ? "budgetManager.confirmHint" : "orgOwner.budgetConfirmHint")}
             onSave={saveBudget}
             onChanged={() => setRefresh((value) => value + 1)}
           >

@@ -20,6 +20,12 @@ const OAUTH_ERROR_KEYS: Record<string, string> = {
   access_denied: "auth.ghDenied",
 };
 
+/** Reasons a budget manager account cannot sign in, beyond a wrong password. */
+const ACCOUNT_ERROR_KEYS: Record<string, "auth.tooManyAttempts" | "auth.accountDisabled"> = {
+  too_many_attempts: "auth.tooManyAttempts",
+  account_disabled: "auth.accountDisabled",
+};
+
 export function LoginPage({ setupRequired, githubEnabled, onLogin }: Props) {
   const { t } = useI18n();
   const [username, setUsername] = useState("");
@@ -82,7 +88,8 @@ export function LoginPage({ setupRequired, githubEnabled, onLogin }: Props) {
       });
       const data = await res.json();
       if (data.error) {
-        setError(data.error);
+        const key = ACCOUNT_ERROR_KEYS[data.code];
+        setError(key ? t(key) : data.error);
       } else if (data.ok) {
         onLogin();
       }

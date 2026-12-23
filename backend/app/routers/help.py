@@ -50,7 +50,8 @@ async def help_chat(body: HelpChatRequest, request: Request):
 
     user = get_current_user(request.cookies.get("octofinance_session")) or {}
     prompt = build_help_prompt(
-        message, is_admin=bool(user.get("is_admin")), page=body.page, lang=body.lang
+        message, is_admin=bool(user.get("is_admin")), is_budget_manager=user.get("auth_type") == "account",
+        page=body.page, lang=body.lang,
     )
     work_dir = HELP_SESSIONS_DIR / body.session_id
     work_dir.mkdir(parents=True, exist_ok=True)

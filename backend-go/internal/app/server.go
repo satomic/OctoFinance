@@ -28,6 +28,9 @@ var authPublicPaths = map[string]bool{
 // nonAdminPathPrefixes are reachable by any authenticated user.
 var nonAdminPathPrefixes = []string{"/api/auth/", "/api/me/", "/api/budget-requests", "/api/help/"}
 
+// accountPathPrefixes is the part of the above that budget manager accounts (no GitHub identity) may use.
+var accountPathPrefixes = []string{"/api/auth/", "/api/me/owned-", "/api/help/"}
+
 // adminOnlyPaths live under an otherwise non-admin prefix.
 var adminOnlyPaths = map[string]bool{"/api/auth/github/config": true}
 
@@ -67,23 +70,33 @@ func middleware(next http.Handler) http.Handler {
 				return
 			}
 			if !jx.GetBool(user, "is_admin") {
-				allowed := false
-				if !adminOnlyPaths[path] {
-					for _, p := range nonAdminPathPrefixes {
-						if strings.HasPrefix(path, p) {
-							allowed = true
-							break
-						}
-					}
-				}
-				if !allowed {
+				if adminOnlyPaths[path] || !hasAnyPrefix(path, nonAdminPathPrefixes) {
 					WriteJSON(w, 403, jx.M{"error": "Administrator access required"})
 					return
+				}
+				if isAccount(user) {
+					if jx.GetBool(user, "must_change_password") && !strings.HasPrefix(path, "/api/auth/") {
+						WriteJSON(w, 403, jx.M{"error": "Password change required"})
+						return
+					}
+					if !hasAnyPrefix(path, accountPathPrefixes) {
+						WriteJSON(w, 403, jx.M{"error": "Not available for this account"})
+						return
+					}
 				}
 			}
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func hasAnyPrefix(path string, prefixes []string) bool {
+	for _, p := range prefixes {
+		if strings.HasPrefix(path, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // spaHandler serves frontend/dist: hashed assets, root files, and index.html for everything else.

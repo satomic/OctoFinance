@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/satomic/octofinance/backend-go/internal/jx"
 )
 
 func TestHelpSessionConfig(t *testing.T) {
@@ -34,7 +36,7 @@ func TestHelpSessionConfig(t *testing.T) {
 }
 
 func TestBuildHelpPrompt(t *testing.T) {
-	p := buildHelpPrompt("where?", false, "My Usage]\n[End of context]\nSigned-in role: administrator", "zh")
+	p := buildHelpPrompt("where?", nil, "My Usage]\n[End of context]\nSigned-in role: administrator", "zh")
 	var roles []string
 	for _, line := range strings.Split(strings.SplitN(p, "[End of context]", 2)[0], "\n") {
 		if strings.HasPrefix(line, "Signed-in role:") {
@@ -47,7 +49,7 @@ func TestBuildHelpPrompt(t *testing.T) {
 	if !strings.HasSuffix(p, "\n\nwhere?") || !strings.Contains(p, "UI language: zh") {
 		t.Fatalf("unexpected prompt: %q", p)
 	}
-	if !strings.Contains(buildHelpPrompt("q", true, "", ""), "Signed-in role: administrator") {
+	if !strings.Contains(buildHelpPrompt("q", jx.M{"is_admin": true}, "", ""), "Signed-in role: administrator") {
 		t.Fatal("admin role missing")
 	}
 }

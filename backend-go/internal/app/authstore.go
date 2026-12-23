@@ -66,13 +66,15 @@ func hashPassword(password string, salt []byte) string {
 
 // SaveCredentials stores a new local admin.
 func (a *AuthStore) SaveCredentials(username, password string) error {
+	hash, salt := newPasswordHash(password)
+	return jx.WriteJSON(authFile(), jx.M{"username": username, "password_hash": hash, "salt": salt})
+}
+
+// newPasswordHash hashes a password with a fresh salt (both hex encoded).
+func newPasswordHash(password string) (hash, saltHex string) {
 	salt := make([]byte, 32)
 	_, _ = rand.Read(salt)
-	return jx.WriteJSON(authFile(), jx.M{
-		"username":      username,
-		"password_hash": hashPassword(password, salt),
-		"salt":          hex.EncodeToString(salt),
-	})
+	return hashPassword(password, salt), hex.EncodeToString(salt)
 }
 
 // VerifyPassword checks a password against the stored hash.
@@ -318,6 +320,9 @@ func (a *AuthStore) GetSession(token string) jx.M {
 	// SSO admin status is re-evaluated on every request so allow-list changes apply immediately.
 	if jx.Str(info["auth_type"]) == "github" {
 		info["is_admin"] = a.IsAdminLogin(jx.Str(info["login"]))
+	}
+	if isAccount(info) {
+		return resolveAccountSession(info)
 	}
 	return info
 }

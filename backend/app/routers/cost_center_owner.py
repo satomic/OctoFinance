@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..services.api_manager import api_manager
+from ..services.budget_managers import ACCESS_VIEW, AUTH_TYPE, assigned_cost_centers
 from ..services.budget_provisioner import AI_CREDITS_SKU, BUDGET_TYPE, SCOPE_USER, _normalize, cached_budgets
 from ..services.cost_center_owners import load_owners, owned_cost_centers, owner_logins, set_owner
 from ..services.csv_store import (
@@ -79,6 +80,7 @@ async def read_budgets(enterprise: str, scope: str | None = SCOPE_USER) -> list[
 
 async def verify_budget_write(request: Request, enterprise: str, cost_center_id: str, login: str) -> tuple[dict, dict]:
     user = require_owner(request, enterprise, cost_center_id)
+    require_edit_access(user)
     center = get_center(enterprise, cost_center_id)
     if not any(member.get("login", "").lower() == login.lower() for member in center.get("members", [])):
         raise HTTPException(403, detail={"code": "budget_member_only"})
@@ -113,7 +115,7 @@ async def verify_budget_write(request: Request, enterprise: str, cost_center_id:
                 members.update(member.get("login", "").lower() for member in roster)
     except Exception:
         raise HTTPException(503, detail={"code": "budget_member_unverified"}) from None
-    if login.lower() not in members or user["login"].lower() not in members:
+    if login.lower() not in members or (user.get("auth_type") != AUTH_TYPE and user["login"].lower() not in members):
         raise HTTPException(403, detail={"code": "budget_member_only"})
     require_owner(request, enterprise, cost_center_id)
     return user, {"name": center.get("name"), **latest}
@@ -128,6 +130,22 @@ def current_user(request: Request, admin: bool = False) -> dict:
     return user
 
 
+def is_view_only(user: dict) -> bool:
+    return user.get("auth_type") == AUTH_TYPE and user.get("access") == ACCESS_VIEW
+
+
+def require_edit_access(user: dict) -> None:
+    if is_view_only(user):
+        raise HTTPException(403, detail={"code": "view_only"})
+
+
+def centers_of(user: dict) -> list[dict]:
+    """Centers a member was made owner of, or a budget manager account was assigned."""
+    if user.get("auth_type") == AUTH_TYPE:
+        return assigned_cost_centers(user["login"])
+    return owned_cost_centers(user["login"])
+
+
 def get_center(enterprise: str, cost_center_id: str) -> dict:
     snapshot = data_collector.load_latest("cost_centers", enterprise) or {}
     center = next((center for center in snapshot.get("cost_centers", []) if str(center.get("id")) == cost_center_id), None)
@@ -138,7 +156,7 @@ def get_center(enterprise: str, cost_center_id: str) -> dict:
 
 def require_owner(request: Request, enterprise: str, cost_center_id: str) -> dict:
     user = current_user(request)
-    if not any(center["enterprise"] == enterprise and center["id"] == cost_center_id for center in owned_cost_centers(user["login"])):
+    if not any(center["enterprise"] == enterprise and center["id"] == cost_center_id for center in centers_of(user)):
         raise HTTPException(403, "You do not own this cost center")
     return user
 
@@ -204,12 +222,12 @@ async def assign_owner(params: OwnerAssignment, request: Request):
 @router.get("/me/owned-cost-centers")
 async def my_owned_centers(request: Request):
     user = current_user(request)
-    return {"cost_centers": owned_cost_centers(user["login"])}
+    return {"cost_centers": centers_of(user)}
 
 
 @router.get("/me/owned-cost-center")
 async def owner_dashboard(request: Request, enterprise: str, cost_center_id: str, period: str = "all", live: bool = True):
-    require_owner(request, enterprise, cost_center_id)
+    user = require_owner(request, enterprise, cost_center_id)
     center = dict(get_center(enterprise, cost_center_id))
     credit_status = "cached"
     credit_error = None
@@ -240,7 +258,8 @@ async def owner_dashboard(request: Request, enterprise: str, cost_center_id: str
         budgets = cached_budgets(enterprise)
         budget_status = "unavailable"
     read_only_reason = (
-        "cap_unknown" if not cap_verified
+        "view_only" if is_view_only(user)
+        else "cap_unknown" if not cap_verified
         else "cap_off" if center.get("ai_credit_pool_enabled") is not True
         else "budgets_unavailable" if budget_status != "live"
         else None

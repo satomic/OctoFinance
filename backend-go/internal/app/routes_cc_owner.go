@@ -328,7 +328,7 @@ func ccoRequireOwner(c *Ctx, enterprise, costCenterID string) (jx.M, *ccoHTTPErr
 	if herr != nil {
 		return nil, herr
 	}
-	for _, center := range OwnedCostCenters(jx.Str(user["login"])) {
+	for _, center := range CentersOf(user) {
 		if jx.Str(center["enterprise"]) == enterprise && jx.Str(center["id"]) == costCenterID {
 			return user, nil
 		}
@@ -421,6 +421,9 @@ func ccoVerifyBudgetWrite(c *Ctx, enterprise, costCenterID, login string) (jx.M,
 	if herr != nil {
 		return nil, nil, herr
 	}
+	if isViewOnly(user) {
+		return nil, nil, ccoCode(403, "view_only")
+	}
 	center, herr := ccoGetCenter(enterprise, costCenterID)
 	if herr != nil {
 		return nil, nil, herr
@@ -467,7 +470,7 @@ func ccoVerifyBudgetWrite(c *Ctx, enterprise, costCenterID, login string) (jx.M,
 			addRoster(api.GetOrgMembers(ctx, name))
 		}
 	}
-	if !members.Has(strings.ToLower(login)) || !members.Has(strings.ToLower(jx.Str(user["login"]))) {
+	if !members.Has(strings.ToLower(login)) || (!isAccount(user) && !members.Has(strings.ToLower(jx.Str(user["login"])))) {
 		return nil, nil, ccoCode(403, "budget_member_only")
 	}
 	if _, herr := ccoRequireOwner(c, enterprise, costCenterID); herr != nil {
@@ -539,7 +542,7 @@ func ccoMyOwnedCenters(c *Ctx) any {
 	if herr != nil {
 		return herr.resp()
 	}
-	return jx.M{"cost_centers": OwnedCostCenters(jx.Str(user["login"]))}
+	return jx.M{"cost_centers": CentersOf(user)}
 }
 
 func ccoOwnerDashboard(c *Ctx) any {
@@ -594,6 +597,8 @@ func ccoOwnerDashboard(c *Ctx) any {
 	}
 	var readOnly any
 	switch {
+	case isViewOnly(c.User):
+		readOnly = "view_only"
 	case !capVerified:
 		readOnly = "cap_unknown"
 	case center["ai_credit_pool_enabled"] != true:

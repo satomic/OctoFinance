@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { LANGS, useI18n, type Lang } from "../contexts/I18nContext";
 import { useTheme } from "../contexts/ThemeContext";
 import { isDemoMode, setDemoMode } from "../demo/demoMode";
+import { ChangePasswordForm } from "./ChangePasswordForm";
 import type { AuthUser } from "../types";
 
 interface Props {
@@ -14,6 +15,7 @@ export function UserMenu({ user, onLogout }: Props) {
   const { t, lang, setLang } = useI18n();
   const { theme, toggleTheme } = useTheme();
   const [open, setOpen] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -58,7 +60,7 @@ export function UserMenu({ user, onLogout }: Props) {
             {user.avatar_url && <img src={user.avatar_url} alt="" className="user-menu-avatar" />}
             <div className="user-menu-identity-text">
               <div className="user-menu-identity-name">{user.name || user.login}</div>
-              <div className="user-menu-identity-login">@{user.login}</div>
+              <div className="user-menu-identity-login">{user.auth_type === "account" ? user.login.replace(/^local:/, "") : `@${user.login}`}</div>
             </div>
           </div>
 
@@ -125,6 +127,12 @@ export function UserMenu({ user, onLogout }: Props) {
             </ul>
           </div>
 
+          {user.auth_type === "account" && (
+            <button type="button" className="user-menu-logout user-menu-password" onClick={() => { setOpen(false); setChangingPassword(true); }}>
+              {t("accountPassword.submit")}
+            </button>
+          )}
+
           <button
             type="button"
             className="user-menu-logout"
@@ -136,6 +144,17 @@ export function UserMenu({ user, onLogout }: Props) {
           >
             {t("auth.logout")}
           </button>
+        </div>
+      )}
+      {changingPassword && (
+        <div className="settings-modal-overlay" onKeyDown={(event) => { if (event.key === "Escape") setChangingPassword(false); }}>
+          <div className="settings-modal account-password-modal" role="dialog" aria-modal="true" aria-label={t("accountPassword.submit")}>
+            <div className="settings-modal-header">
+              <h2>{t("accountPassword.submit")}</h2>
+              <button type="button" className="settings-close-btn" aria-label={t("ccUnassigned.cancel")} onClick={() => setChangingPassword(false)}>&times;</button>
+            </div>
+            <div className="settings-modal-body"><ChangePasswordForm onChanged={() => setChangingPassword(false)} /></div>
+          </div>
         </div>
       )}
     </div>

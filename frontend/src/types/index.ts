@@ -432,6 +432,19 @@ export interface OwnedOrg {
   enterprise: string;
 }
 
+/** A person without a GitHub account who manages budgets of the assigned scopes. */
+export interface BudgetManagerAccount {
+  username: string;
+  display_name: string;
+  enabled: boolean;
+  access: "edit" | "view";
+  orgs: string[];
+  cost_centers: { enterprise: string; id: string }[];
+  must_change_password: boolean;
+  created_by: string;
+  created_at: string;
+}
+
 export type MemberBudgetLimitMode = "none" | "org_budget" | "org_budget_and_pool";
 
 /** Ceiling for one member's individual budget; pool_amount is null when the credit pool is not counted. */
@@ -473,7 +486,7 @@ export interface OrgOwnerDashboardData {
   member_budget_limit: MemberBudgetLimitMode;
   budget_status: "live" | "unavailable";
   budget_checked_at: string | null;
-  budget_read_only_reason: "budgets_unavailable" | "org_budget_missing" | null;
+  budget_read_only_reason: "view_only" | "budgets_unavailable" | "org_budget_missing" | null;
   user_budgets: OwnerUserBudget[];
 }
 
@@ -500,7 +513,7 @@ export interface OwnerDashboardData {
   ambiguous_billing_scope: boolean;
   cap_verified: boolean;
   budget_status: "live" | "unavailable";
-  budget_read_only_reason: "cap_off" | "cap_unknown" | "budgets_unavailable" | null;
+  budget_read_only_reason: "view_only" | "cap_off" | "cap_unknown" | "budgets_unavailable" | null;
   user_budgets: OwnerUserBudget[];
   ai_usage: {
     has_data: boolean;
@@ -683,7 +696,9 @@ export interface AuthUser {
   login: string;
   name: string;
   avatar_url: string;
-  auth_type: "local" | "github";
+  /** "account" is a budget manager account: local, without a GitHub identity. */
+  auth_type: "local" | "github" | "account";
+  must_change_password?: boolean;
   is_admin: boolean;
   github_id?: number | null;
 }

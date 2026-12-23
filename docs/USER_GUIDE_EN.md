@@ -498,6 +498,16 @@ In **Organization usage**, **Download AI credits CSV** saves one row per user, d
 
 ![Member budget confirmation with the organization budget limit](../images/budget_limit_editor_en.png)
 
+### 2.7 Budget Managers without a GitHub Account
+
+An assistant or finance colleague can manage budgets without a GitHub account. The administrator opens **Dashboard > Org Owners > Budget manager accounts**, selects **Add account**, chooses **Can edit** or **View only**, and assigns organizations and cost centers. The initial password is shown only once and must be replaced at the first sign-in.
+
+![Budget manager accounts in the Org Owners tab](../images/budget_manager_accounts_en.png)
+
+The person signs in with username and password and sees only the assigned scopes, in the same views as owners. The rules in 2.4 and 2.6 apply unchanged; the organization budget itself stays with administrators. Changing assignments takes effect immediately; disabling, deleting or resetting the password signs the account out. The Audit Log shows the account as `local:<username>`.
+
+![View of a budget manager without a GitHub account](../images/budget_manager_view_en.png)
+
 <a id="user"></a>
 ## Chapter 3: Regular Users
 

@@ -12,6 +12,7 @@ OctoFinance's interface depends on your sign-in role and any owner grants:
 | **Regular GitHub user** | Personal portal: your own usage, your budget and cost centers, budget requests |
 | **Cost center owner** | Personal portal plus a role selector for each cost center you own, with center usage and eligible member budget management |
 | **Organization owner** | When an administrator enables it for the org: the same role selector with org usage and member budget management |
+| **Budget manager** (no GitHub account) | The owner views of the organizations and cost centers an administrator assigned, with edit or view-only access |
 
 ---
 
@@ -148,6 +149,32 @@ In the usage tab, organization owners and cost center owners can select **Downlo
 ![Member budget confirmation showing the organization budget limit](../images/budget_limit_editor_en.png)
 
 *Illustrative logins and data.*
+
+---
+
+## Budget Manager Accounts
+
+Budgets are not always managed by someone with a GitHub account, for example an assistant or a finance team. An administrator can create an account for them in OctoFinance. It needs no GitHub account, no Copilot seat and no enterprise membership; OctoFinance calls GitHub with the PATs that are already configured.
+
+**Administrator**: open **Dashboard > Org Owners**, section **Budget manager accounts**, and select **Add account**.
+
+1. Enter a username (3 to 64 letters, digits or `. _ @ + -`; it cannot be changed later) and a display name.
+2. Choose the access: **Can edit** (view usage and budgets, download reports, set member budgets within the budget limit) or **View only** (the same without changing budgets).
+3. Assign organizations and cost centers. This does not depend on the **Owners may set member budgets** switch or on cost center ownership.
+4. Hand over the initial password. It is shown only once.
+
+![Budget manager accounts in the Org Owners tab](../images/budget_manager_accounts_en.png)
+
+![Add account dialog with access level and assignments](../images/budget_manager_form_en.png)
+
+**Budget manager**: sign in with username and password (with GitHub SSO enabled, select **Sign in with username & password** first) and replace the initial password. The selector at the top lists the assigned organizations and cost centers; each opens the same view that owners use. The password can be changed later in the user menu.
+
+![View of a budget manager without a GitHub account](../images/budget_manager_view_en.png)
+
+- Member budgets follow the same rules as for owners: the organization needs an AI credits budget, the cost center an enabled AI Credit Cap, and the **Budget limit** applies. The organization budget itself can only be changed by administrators.
+- **Edit** changes access and assignments; they apply immediately, also to someone who is signed in. **Reset password**, **Delete** and turning off **Account enabled** sign the account out everywhere.
+- After 5 failed sign-ins the username is locked for 5 minutes. **Reset password** unlocks it. The administrator login is never locked.
+- In the **Audit Log** these accounts appear as `local:<username>`, so they cannot be confused with a GitHub user of the same name.
 
 ---
 

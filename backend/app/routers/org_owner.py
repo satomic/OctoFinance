@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..services.api_manager import api_manager
+from ..services.budget_managers import AUTH_TYPE, assigned_orgs
 from ..services.budget_provisioner import AI_CREDITS_SKU, BUDGET_TYPE, SCOPE_USER, _normalize, cached_budgets
 from ..services.csv_store import (
     CSV_TYPE_AI,
@@ -30,7 +31,14 @@ from ..services.org_owners import (
     set_org_enabled,
 )
 from ..services.report_generator import _build_ai_usage_section, _build_usage_section
-from .cost_center_owner import current_user, individual_credit_budgets, live_center, lowercase_logins
+from .cost_center_owner import (
+    current_user,
+    individual_credit_budgets,
+    is_view_only,
+    live_center,
+    lowercase_logins,
+    require_edit_access,
+)
 from .data import _append_audit_log
 from .me import resolve_period
 
@@ -111,26 +119,36 @@ def _org_entry(org: str, snapshot: dict | None, settings: dict) -> dict:
     }
 
 
+def orgs_of(user: dict) -> list[dict]:
+    """Orgs a GitHub org owner was allowed to manage, or a budget manager account was assigned."""
+    return assigned_orgs(user["login"]) if user.get("auth_type") == AUTH_TYPE else owned_orgs(user["login"])
+
+
 def require_org_owner(request: Request, org: str) -> tuple[dict, dict]:
     user = current_user(request)
-    entry = next((item for item in owned_orgs(user["login"]) if item["org"].lower() == org.lower()), None)
+    entry = next((item for item in orgs_of(user) if item["org"].lower() == org.lower()), None)
     if entry is None:
         raise HTTPException(403, "You are not an enabled owner of this organization")
     return user, entry
 
 
 async def verify_org_budget_write(request: Request, org: str, login: str) -> tuple[dict, dict]:
-    """Org owner role and target membership, both checked live on GitHub."""
+    """Org owner role and target membership, both checked live on GitHub.
+
+    A budget manager account has no GitHub role; its assignment and access level count instead.
+    """
     user, entry = require_org_owner(request, org)
+    require_edit_access(user)
+    is_account = user.get("auth_type") == AUTH_TYPE
     api = api_manager.get_api_for_org(entry["org"])
     if api is None:
         raise _code(503, "membership_unverified")
     try:
-        own = await api.get_org_membership(entry["org"], user["login"])
+        own = None if is_account else await api.get_org_membership(entry["org"], user["login"])
         target = await api.get_org_membership(entry["org"], login)
     except Exception:
         raise _code(503, "membership_unverified") from None
-    if not own or own.get("role") != "admin" or own.get("state") != "active":
+    if not is_account and (not own or own.get("role") != "admin" or own.get("state") != "active"):
         raise _code(403, "org_owner_only")
     if not target or target.get("state") != "active":
         raise _code(403, "org_member_only")
@@ -225,12 +243,12 @@ async def update_org_budget_limit(params: OrgBudgetLimitSetting, request: Reques
 @router.get("/me/owned-orgs")
 async def my_owned_orgs(request: Request):
     user = current_user(request)
-    return {"orgs": owned_orgs(user["login"])}
+    return {"orgs": orgs_of(user)}
 
 
 @router.get("/me/owned-org")
 async def org_owner_dashboard(request: Request, org: str, period: str = "all", scope: str = "billed"):
-    _, entry = require_org_owner(request, org)
+    user, entry = require_org_owner(request, org)
     org, enterprise = entry["org"], entry["enterprise"]
     snapshot = org_snapshot(org) or {}
     settings = load_settings()
@@ -250,7 +268,8 @@ async def org_owner_dashboard(request: Request, org: str, period: str = "all", s
     org_amount = org_budget_limit(matched_org_budgets)
     centers = await _centers_with_live_pools(enterprise) if limit_mode == LIMIT_ORG_AND_POOL else []
     read_only_reason = (
-        "budgets_unavailable" if budget_status != "live"
+        "view_only" if is_view_only(user)
+        else "budgets_unavailable" if budget_status != "live"
         else "org_budget_missing" if not matched_org_budgets
         else None
     )
