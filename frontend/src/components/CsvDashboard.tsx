@@ -3,6 +3,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, Legend, AreaChart, Area,
 } from "recharts";
+import { CategoryYAxis } from "./CategoryYAxis";
 import { useI18n } from "../contexts/I18nContext";
 import { useUIState } from "../contexts/UIStateContext";
 import { useCsvDashboard } from "../hooks/useData";
@@ -199,7 +200,7 @@ function AiUsageContent({ data }: { data: AiUsageSection }) {
                 <BarChart data={data.org_breakdown} layout="vertical">
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                   <XAxis type="number" tick={{ fontSize: 11, fill: "var(--text-muted)" }} />
-                  <YAxis dataKey="org" type="category" width={120} tick={{ fontSize: 11, fill: "var(--text-muted)" }} />
+                  <CategoryYAxis dataKey="org" labels={data.org_breakdown.map((o) => o.org)} />
                   <Tooltip contentStyle={TOOLTIP_STYLE} />
                   <Bar dataKey="requests" name="AI Credits" fill="#58a6ff" radius={[0, 4, 4, 0]} />
                   <Bar dataKey="user_count" name="Users" fill="#3fb950" radius={[0, 4, 4, 0]} />
@@ -215,7 +216,7 @@ function AiUsageContent({ data }: { data: AiUsageSection }) {
                 <BarChart data={data.cost_center_breakdown} layout="vertical">
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                   <XAxis type="number" tick={{ fontSize: 11, fill: "var(--text-muted)" }} />
-                  <YAxis dataKey="cost_center" type="category" width={140} tick={{ fontSize: 11, fill: "var(--text-muted)" }} />
+                  <CategoryYAxis dataKey="cost_center" labels={data.cost_center_breakdown.map((c) => c.cost_center)} />
                   <Tooltip contentStyle={TOOLTIP_STYLE} formatter={(v: any, name?: string) => name === "amount" ? `$${Number(v).toFixed(2)}` : v} />
                   <Bar dataKey="requests" name="AI Credits" fill="#bc8cff" radius={[0, 4, 4, 0]} />
                   <Bar dataKey="user_count" name="Users" fill="#58a6ff" radius={[0, 4, 4, 0]} />
@@ -428,7 +429,7 @@ function UsageContent({ data }: { data: UsageReportSection }) {
                 <BarChart data={data.product_breakdown} layout="vertical">
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                   <XAxis type="number" tick={{ fontSize: 11, fill: "var(--text-muted)" }} />
-                  <YAxis dataKey="product" type="category" width={80} tick={{ fontSize: 11, fill: "var(--text-muted)" }} />
+                  <CategoryYAxis dataKey="product" labels={data.product_breakdown.map((p) => p.product)} />
                   <Tooltip contentStyle={TOOLTIP_STYLE} formatter={(v: any, name?: string) => name?.includes("amount") ? `$${Number(v).toFixed(4)}` : v} />
                   <Bar dataKey="gross_amount" name="Gross" fill="#58a6ff" radius={[0, 4, 4, 0]} />
                   <Bar dataKey="net_amount" name="Net" fill="#3fb950" radius={[0, 4, 4, 0]} />
@@ -444,7 +445,7 @@ function UsageContent({ data }: { data: UsageReportSection }) {
                 <BarChart data={data.sku_breakdown} layout="vertical">
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                   <XAxis type="number" tick={{ fontSize: 11, fill: "var(--text-muted)" }} />
-                  <YAxis dataKey="sku" type="category" width={180} tick={{ fontSize: 11, fill: "var(--text-muted)" }} />
+                  <CategoryYAxis dataKey="sku" labels={data.sku_breakdown.map((s) => s.sku)} />
                   <Tooltip contentStyle={TOOLTIP_STYLE} formatter={(v: any, name?: string) => name?.includes("amount") ? `$${Number(v).toFixed(4)}` : v} />
                   <Bar dataKey="gross_amount" name="Gross" fill="#d29922" radius={[0, 4, 4, 0]} />
                   <Bar dataKey="net_amount" name="Net" fill="#bc8cff" radius={[0, 4, 4, 0]} />
@@ -460,7 +461,7 @@ function UsageContent({ data }: { data: UsageReportSection }) {
                 <BarChart data={data.org_breakdown} layout="vertical">
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                   <XAxis type="number" tick={{ fontSize: 11, fill: "var(--text-muted)" }} />
-                  <YAxis dataKey="org" type="category" width={120} tick={{ fontSize: 11, fill: "var(--text-muted)" }} />
+                  <CategoryYAxis dataKey="org" labels={data.org_breakdown.map((o) => o.org)} />
                   <Tooltip contentStyle={TOOLTIP_STYLE} formatter={(v: any, name?: string) => name?.includes("amount") ? `$${Number(v).toFixed(4)}` : v} />
                   <Bar dataKey="gross_amount" name="Gross" fill="#58a6ff" radius={[0, 4, 4, 0]} />
                   <Legend wrapperStyle={{ fontSize: 12 }} />
@@ -475,7 +476,7 @@ function UsageContent({ data }: { data: UsageReportSection }) {
                 <BarChart data={data.cost_center_breakdown} layout="vertical">
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                   <XAxis type="number" tick={{ fontSize: 11, fill: "var(--text-muted)" }} />
-                  <YAxis dataKey="cost_center" type="category" width={140} tick={{ fontSize: 11, fill: "var(--text-muted)" }} />
+                  <CategoryYAxis dataKey="cost_center" labels={data.cost_center_breakdown.map((c) => c.cost_center)} />
                   <Tooltip contentStyle={TOOLTIP_STYLE} formatter={(v: any, name?: string) => name?.includes("amount") ? `$${Number(v).toFixed(4)}` : v} />
                   <Bar dataKey="gross_amount" name="Gross" fill="#bc8cff" radius={[0, 4, 4, 0]} />
                   <Bar dataKey="net_amount" name="Net" fill="#f778ba" radius={[0, 4, 4, 0]} />

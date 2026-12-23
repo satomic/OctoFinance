@@ -1,7 +1,8 @@
 import { useCallback, useState } from "react";
 import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell,
+  BarChart, Bar, XAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell,
 } from "recharts";
+import { CategoryYAxis } from "./CategoryYAxis";
 import { useI18n } from "../contexts/I18nContext";
 import { useUIState } from "../contexts/UIStateContext";
 import { useBudgetsDashboard, useDatasetSync } from "../hooks/useData";
@@ -199,7 +200,7 @@ export function BudgetsDashboard({ refreshKey }: Props) {
               <BarChart data={data.scope_breakdown.map((s) => ({ ...s, label: scopeLabel(s.scope) }))} layout="vertical">
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                 <XAxis type="number" tick={{ fontSize: 11, fill: "var(--text-muted)" }} />
-                <YAxis dataKey="label" type="category" width={150} tick={{ fontSize: 11, fill: "var(--text-muted)" }} />
+                <CategoryYAxis dataKey="label" labels={data.scope_breakdown.map((s) => scopeLabel(s.scope))} />
                 <Tooltip contentStyle={TOOLTIP_STYLE} formatter={(v: any, name?: string) => name === "amount" ? `$${Number(v).toLocaleString()}` : v} />
                 <Bar dataKey="amount" name="amount" radius={[0, 4, 4, 0]}>                  {data.scope_breakdown.map((s, i) => (
                     <Cell key={i} fill={SCOPE_COLORS[s.scope] ?? COLORS[i % COLORS.length]} />

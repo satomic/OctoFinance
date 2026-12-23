@@ -2,6 +2,7 @@ import {
   AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, Cell, PieChart, Pie, Legend,
 } from "recharts";
+import { CategoryYAxis } from "./CategoryYAxis";
 import { useI18n } from "../contexts/I18nContext";
 import { useMyDashboard } from "../hooks/useMe";
 import { SortTh } from "./SortTh";
@@ -322,7 +323,7 @@ export function MyDashboard({ refreshKey = 0, period = "all" }: Props) {
                 <BarChart data={ai.model_breakdown} layout="vertical">
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                   <XAxis type="number" tick={{ fontSize: 11, fill: "var(--text-muted)" }} />
-                  <YAxis dataKey="model" type="category" width={160} tick={{ fontSize: 11, fill: "var(--text-muted)" }} />
+                  <CategoryYAxis dataKey="model" labels={ai.model_breakdown.map((m) => m.model)} />
                   <Tooltip contentStyle={TOOLTIP_STYLE} />
                   <Bar dataKey="requests" name={t("me.legendRequests")} radius={[0, 4, 4, 0]}>
                     {ai.model_breakdown.map((_, i) => (

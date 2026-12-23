@@ -3,6 +3,7 @@ import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   BarChart, Bar, PieChart, Pie, Cell, Legend, LineChart, Line,
 } from "recharts";
+import { CategoryYAxis } from "./CategoryYAxis";
 import { useI18n } from "../contexts/I18nContext";
 import { useUIState } from "../contexts/UIStateContext";
 import { useDashboard } from "../hooks/useData";
@@ -404,7 +405,7 @@ export function Dashboard({ refreshKey, view = "metrics" }: Props) {
                       <BarChart data={data.language_usage.slice(0, 15)} layout="vertical">
                         <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                         <XAxis type="number" tick={{ fontSize: 11, fill: "var(--text-muted)" }} />
-                        <YAxis dataKey="language" type="category" width={100} tick={{ fontSize: 11, fill: "var(--text-muted)" }} />
+                        <CategoryYAxis dataKey="language" labels={data.language_usage.slice(0, 15).map((l) => l.language)} />
                         <Tooltip contentStyle={TOOLTIP_STYLE} />
                         <Bar dataKey="code_gen" name="Code Gen" fill="#58a6ff" radius={[0, 4, 4, 0]} />
                         <Bar dataKey="code_accept" name="Accepted" fill="#3fb950" radius={[0, 4, 4, 0]} />
