@@ -75,7 +75,7 @@ export function StatusBar({ consoleOpen, onToggleConsole, onPATChange, syncing =
     try {
       const result = await uploadCsv(file);
       if (result.error) {
-        setCsvMessage(result.error);
+        setCsvMessage(result.code === "unreadable_date" ? t("dashboard.csvUnreadableDate").replace("{value}", () => result.value ?? "") : result.error);
       } else if (result.status === "no_new_data") {
         const typeLabel = result.csv_type === "usage_report"
           ? t("csvDash.csvType.usage_report")

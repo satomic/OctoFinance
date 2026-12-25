@@ -1,6 +1,6 @@
 # OctoFinance Usage Guide
 
-> Applies to **v2.4.0**.
+> Applies to **v2.4.1**.
 
 For the complete role-based walkthrough with shared English light-theme screenshots, see the [English guide](USER_GUIDE_EN.md) or [中文指南](USER_GUIDE_CN.md).
 
@@ -129,15 +129,25 @@ Organization owners are the GitHub owners (`admin` role) of each organization, r
    - **Individual budgets cannot exceed the organization budget** (default): applies to organization owners only.
    - **Organization budget + cost center credit pool**: applies to organization owners and cost center owners. GitHub counts included credits against an individual budget, while an organization budget only covers paid usage after them, so the limit adds the credit pool of the member's cost center at $0.01 per credit. Example: a $2,000 organization budget and an 11,700-credit pool allow up to $2,117 for that member. The pool is shared by the whole cost center and only counts while its AI Credit Cap is on; otherwise the organization budget alone is the limit. In a cost center owner's view the organization budget is the one of the organization that grants the member's Copilot seat; when there is none, the pool alone is the limit.
 
-![Org Owners tab with the three budget limit options and the per-organization switch](../images/budget_limit_admin_en.png)
+![Org Owners tab with the three budget limit options and the per-organization switch](../images/org_budget_access_en.png)
 
 The owner then picks `Organization owner: <org> (<enterprise>)` in the role selector. The view shows the organization budget and two tabs: **Organization usage** (models, members, Input, Output & Cache; switch between **Billed to this org**, which counts only usage GitHub bills to the org and matches the org budget, and **All usage by members**, which counts everything the org's current members used regardless of which org is billed) and **Settings** (member individual budgets, edited the same way as for cost center owners). Budgets are read-only while the org has no AI credits budget. Before saving, the owner role, the member's org membership, the organization budget and, when it counts, the cost center credit pool are checked again on GitHub. The **Maximum** column shows each member's limit and how it is made up. A member has one individual budget across the enterprise, so other owners or administrators may also change it; the latest save applies.
 
+### Change the organization budget
+
+By default only administrators can change the organization budget. In **Dashboard > Org Owners**, the switch **May change the org budget** allows it per organization, for the organization's owners (when they may set member budgets) and for budget manager accounts with *Can edit* access to it. They then see **Edit organization budget** below the budget figures.
+
+![Edit organization budget dialog](../images/org_budget_edit_en.png)
+
+- Only the amount can be changed. Creating or deleting the budget and its hard limit stay with administrators.
+- The organization budget can also be the limit for member budgets, so whoever may change it can raise that limit as well. Turn the switch on only for people who may do so.
+- The change is saved to GitHub immediately and recorded in the **Audit Log** with the old and new amount.
+
 ### Download AI credits
 
-In the usage tab, organization owners and cost center owners can select **Download AI credits CSV**. The administrator fetches the report for the whole enterprise once (with every scheduled sync, or through **Fetch CSV** / **Upload CSV**); each owner then gets only the rows of their own organization or cost center, without needing any GitHub billing permission.
+Organization owners, cost center owners and budget managers can select **Download AI credits CSV** at the top right of the view. The administrator fetches the report for the whole enterprise once (with every scheduled sync, or through **Fetch CSV** / **Upload CSV**); each owner then gets only the rows of their own organization or cost center, without needing any GitHub billing permission.
 
-![Organization owner usage with the Download AI credits CSV button](../images/owner_ai_credits_download_en.png)
+![Organization owner usage with the Download AI credits CSV button](../images/owner_download_toolbar_en.png)
 
 - One row per user, day and model, with the same columns as GitHub's AI credit report. The file opens directly in Excel.
 - It follows the selected period (All Time / Current Month) and, for organization owners, the usage scope. With **All usage by members**, rows billed to other organizations are included, but their repository names are left out.
@@ -171,7 +181,7 @@ Budgets are not always managed by someone with a GitHub account, for example an 
 
 ![View of a budget manager without a GitHub account](../images/budget_manager_view_en.png)
 
-- Member budgets follow the same rules as for owners: the organization needs an AI credits budget, the cost center an enabled AI Credit Cap, and the **Budget limit** applies. The organization budget itself can only be changed by administrators.
+- Member budgets follow the same rules as for owners: the organization needs an AI credits budget, the cost center an enabled AI Credit Cap, and the **Budget limit** applies. The organization budget itself can only be changed when an administrator allows it for that organization (see [above](#change-the-organization-budget)).
 - **Edit** changes access and assignments; they apply immediately, also to someone who is signed in. **Reset password**, **Delete** and turning off **Account enabled** sign the account out everywhere.
 - After 5 failed sign-ins the username is locked for 5 minutes. **Reset password** unlocks it. The administrator login is never locked.
 - In the **Audit Log** these accounts appear as `local:<username>`, so they cannot be confused with a GitHub user of the same name.
@@ -562,6 +572,7 @@ Re-fetching a range you already have is therefore safe and idempotent: every row
 Two consequences worth knowing:
 
 - **A day absent from the export is never touched.** If a day legitimately becomes empty upstream, its old rows stay until an export covering that day includes it again.
+- **Upload the file as GitHub delivers it.** Excel rewrites dates such as `2026-09-01` to `2026/9/1` when it saves a CSV. Such dates are converted on import, and days imported that way by earlier versions are corrected automatically. A date whose day and month cannot be told apart (`9/1/2026`) is refused with a message instead of being guessed.
 - **Ingest whole exports, not filtered slices.** Because a day is replaced wholesale, uploading a CSV hand-filtered to one organization will drop the other organizations' rows for the days it covers. The enterprise-level exports that **Fetch CSV** pulls always contain every organization, so this only affects manual uploads.
 
 ### Migrating from older versions

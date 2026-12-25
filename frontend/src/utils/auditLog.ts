@@ -28,6 +28,7 @@ const CATEGORY_BY_ACTION: Record<string, AuditCategory> = {
   set_cost_center_share: "costCenter", delete_cost_center_share: "costCenter", set_cost_center_owner: "costCenter",
   set_cost_center_ai_credit_pool: "costCenter", assign_cost_center_users: "costCenter", owner_set_individual_budget: "costCenter",
   set_org_owner_budget_access: "orgOwner", set_org_owner_budget_limit: "orgOwner", org_owner_set_individual_budget: "orgOwner",
+  set_org_budget_edit_access: "orgOwner", owner_set_org_budget: "orgOwner",
   update_budget: "budget", delete_budget: "budget",
   execute_recommendation: "ai", approve_recommendation: "ai", reject_recommendation: "ai",
   batch_remove_seats: "ai", ai_tool_write: "ai",
@@ -70,6 +71,7 @@ export function describe(
     user: str(entry.user_login || entry.login),
     amount,
     label: str(entry.label),
+    previous: typeof entry.previous_amount === "number" ? money(entry.previous_amount) : str(entry.previous_amount),
     account: str(entry.username),
     dataset: str(entry.dataset),
     file: str(entry.filename),
@@ -89,6 +91,7 @@ export function describe(
       case "set_org_owner_budget_limit":
         if (entry.budget_limit === "org_budget_and_pool") return `${entry.action}_pool`;
         return `${entry.action}_${on || entry.budget_limit === "org_budget" ? "on" : "off"}`;
+      case "set_org_budget_edit_access":
       case "set_org_owner_budget_access": return `${entry.action}_${on ? "on" : "off"}`;
       case "budget_request_created": return entry.request_type === "cost_center" ? "budget_request_created_cc" : "budget_request_created";
       default: return entry.action;
@@ -108,6 +111,7 @@ export const KNOWN_TEMPLATES: Record<string, true> = Object.fromEntries([
   "assign_cost_center_users", "owner_set_individual_budget",
   "set_org_owner_budget_access_on", "set_org_owner_budget_access_off", "set_org_owner_budget_limit_on", "set_org_owner_budget_limit_off",
   "set_org_owner_budget_limit_pool",
+  "set_org_budget_edit_access_on", "set_org_budget_edit_access_off", "owner_set_org_budget",
   "org_owner_set_individual_budget", "update_budget", "delete_budget",
   "budget_request_created", "budget_request_created_cc", "budget_request_approved", "budget_request_rejected",
   "budget_request_amount_updated", "budget_request_github_resync", "budget_request_withdrawn", "budget_request_deleted",

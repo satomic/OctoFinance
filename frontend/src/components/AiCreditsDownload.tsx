@@ -29,12 +29,11 @@ export function AiCreditsDownload({ url, hasData }: { url: string; hasData: bool
   };
 
   return (
-    <div className="ai-credits-download">
-      <button className="btn btn-small" disabled={!hasData || downloading || demo} onClick={download} title={demo ? t("ccDash.downloadDemoDisabled") : undefined}>
+    <span className="ai-credits-download">
+      {failed && <span className="ai-credits-download-error" role="alert">{t("ownerExport.failed")}</span>}
+      <button className="btn btn-small btn-primary" disabled={!hasData || downloading || demo} onClick={download} title={t(demo ? "ccDash.downloadDemoDisabled" : hasData ? "ownerExport.hint" : "ownerExport.noData")}>
         {downloading ? t("ccDash.downloading") : `↓ ${t("ownerExport.download")}`}
       </button>
-      <span className="cc-owner-setting-description">{t("ownerExport.hint")}</span>
-      {failed && <p className="settings-error" role="alert">{t("ownerExport.failed")}</p>}
-    </div>
+    </span>
   );
 }

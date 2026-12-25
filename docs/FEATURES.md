@@ -1,6 +1,6 @@
 # OctoFinance — Feature Details & API Reference
 
-> Applies to **v2.4.0**.
+> Applies to **v2.4.1**.
 
 ## Copilot SDK Agentic AI (Core)
 
@@ -250,7 +250,8 @@ Scheduled syncs run unattended. Before this, a PAT that expired or lost a permis
 - A global budget limit for the budgets owners set: no limit, the organization budget (**default**, organization owners only; the smallest one when several apply), or the organization budget plus the credit pool of the member's cost center (organization and cost center owners). The pool counts at $0.01 per credit and only while the center's AI Credit Cap is on
 - Org owners pick the organization in the same role selector as cost center owners. The view shows the org budget, usage with a scope switch (**Billed to this org**, which matches the bill and the org budget, or **All usage by members**, whichever org is billed), and a member budget editor
 - Every budget save re-checks on GitHub that the user is still an active org owner, the target an active member, and the org budget still exists and the limit, including the live credit pool when it counts, is not exceeded. Budgets are enterprise-level individual budgets; when several owners or administrators change the same member, the latest save applies
-- **Download AI credits CSV** in the organization owner and cost center owner views exports the rows behind the view (one per user, day and model, GitHub's report columns) for the selected period and scope. Rows billed to other organizations carry no repository name
+- **May change the org budget** (per organization, off by default) lets the organization's owners and its *Can edit* budget managers change the amount of the organization budget. Each change is audited with the old and new amount
+- **Download AI credits CSV** at the top of the organization owner and cost center owner views exports the rows behind the view (one per user, day and model, GitHub's report columns) for the selected period and scope. Rows billed to other organizations carry no repository name
 - **Budget manager accounts** (same tab) let people without a GitHub account use the owner views: per account **Can edit** or **View only**, assigned organizations and cost centers, one-time initial password, lockout after 5 failed sign-ins, immediate sign-out on disable, reset or delete
 - Settings live in `data/org_owner_settings.json`; snapshots in `data/org_owners/{org}_latest.json`
 
@@ -335,6 +336,7 @@ Scheduled syncs run unattended. Before this, a PAT that expired or lost a permis
 | `/api/me/owned-org` | GET | org owner | Org budget, usage (`scope=billed\|members`, `period`) and member budgets |
 | `/api/me/owned-org/ai-credits.csv` | GET | org owner | Download the AI credit rows of the view (`scope=billed\|members`, `period`) |
 | `/api/me/owned-cost-center/ai-credits.csv` | GET | cost center owner | Download the AI credit rows of the view (`period`) |
+| `/api/me/owned-org/org-budget` | PUT | org owner, budget manager | Change the amount of the org budget, while an administrator allows it |
 | `/api/me/owned-org/user-budget` | PUT | org owner | Create or update a member's individual AI credits budget (re-verified live) |
 
 ### Budget requests
@@ -371,6 +373,7 @@ Scheduled syncs run unattended. Before this, a PAT that expired or lost a permis
 | `/api/data/audit-log` | GET | admin | Audit entries, newest first. Params: `action` (comma-separated), `actor`, `q`, `since`, `until`, `limit`, `offset` |
 | `/api/data/org-owners` | GET | admin | Every organization with owners, members, enterprise, org budget and owner budget access |
 | `/api/data/org-owner-setting` | PUT | admin | Turn owner budget access on/off for an organization (on requires an org budget) |
+| `/api/data/org-owner-org-budget` | PUT | admin | Allow or stop changing the org budget itself, per organization |
 | `/api/data/org-owner-budget-limit` | PUT | admin | Global limit for budgets set by owners (`mode`: `none`, `org_budget`, `org_budget_and_pool`) |
 | `/api/data/budget-managers` | GET/POST | admin | List budget manager accounts with assignable scopes; create one (returns the initial password once) |
 | `/api/data/budget-managers/{username}` | PUT/DELETE | admin | Change access, assignments or enabled state; delete |

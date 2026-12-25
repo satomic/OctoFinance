@@ -193,6 +193,42 @@ class OrgOwnerAPITests(unittest.TestCase):
         self.assertEqual(save(50).json()["detail"]["code"], "pool_unverified")
         self.assertEqual(self.api.create_budget.await_count, 1)
 
+    def allow_org_budget(self, enabled=True):
+        self.user["is_admin"] = True
+        response = self.client.put("/api/data/org-owner-org-budget", json={"org": "acme", "enabled": enabled})
+        self.user["is_admin"] = False
+        self.assertEqual(response.json()["org_budget_editable"], enabled)
+
+    def test_org_budget_is_changed_only_while_an_administrator_allows_it(self):
+        self.enable()
+        self.api.update_budget.return_value = {"budget": {"id": "org-budget"}}
+        body = {"org": "acme", "amount": 250.5}
+
+        def save():
+            return self.client.put("/api/me/owned-org/org-budget", json=body)
+
+        def can_edit():
+            return self.client.get("/api/me/owned-org?org=acme").json()["can_edit_org_budget"]
+
+        self.assertEqual(self.client.put("/api/data/org-owner-org-budget", json={"org": "acme", "enabled": True}).status_code, 403)
+        self.assertEqual((can_edit(), save().json()["detail"]["code"]), (False, "org_budget_admin_only"))
+        self.allow_org_budget()
+        self.enable()
+        self.assertTrue(can_edit())
+        self.assertEqual(save().status_code, 200)
+        self.api.update_budget.assert_awaited_once_with("enterprise", "ent", "org-budget", {"budget_amount": 250.5})
+        self.assertEqual(self.client.put("/api/me/owned-org/org-budget", json={**body, "amount": -1}).status_code, 422)
+        self.api.get_all_budgets_paginated.return_value = [org_budget(), org_budget(id="second")]
+        self.assertEqual((can_edit(), save().json()["detail"]["code"]), (False, "org_budget_ambiguous"))
+        self.api.get_all_budgets_paginated.return_value = [org_budget()]
+        self.api.get_org_membership.side_effect = lambda org, login: {"role": "member", "state": "active"}
+        self.assertEqual(save().json()["detail"]["code"], "org_owner_only")
+        self.allow_org_budget(False)
+        self.assertFalse(can_edit())
+        self.enable(False)
+        self.assertEqual(save().status_code, 403)
+        self.assertEqual(self.api.update_budget.await_count, 1)
+
     def test_live_checks_deny_writes(self):
         self.enable()
         self.api.get_all_budgets_paginated.return_value = []

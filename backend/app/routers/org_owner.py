@@ -23,11 +23,13 @@ from ..services.org_owners import (
     billing_cost_center,
     load_settings,
     member_budget_limit,
+    org_budget_editable,
     org_budget_limit,
     org_budgets,
     org_snapshot,
     owned_orgs,
     set_member_budget_limit,
+    set_org_budget_editable,
     set_org_enabled,
 )
 from ..services.report_generator import _build_ai_usage_section, _build_usage_section
@@ -39,7 +41,7 @@ from .cost_center_owner import (
     lowercase_logins,
     require_edit_access,
 )
-from .data import _append_audit_log
+from .data import _append_audit_log, _cached_budget
 from .me import resolve_period
 
 router = APIRouter(tags=["org-owner"])
@@ -49,6 +51,12 @@ class OrgOwnerSetting(BaseModel):
     model_config = ConfigDict(extra="forbid")
     org: str = Field(min_length=1)
     enabled: bool
+
+
+class OrgBudgetUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    org: str = Field(min_length=1)
+    amount: float = Field(ge=0, multiple_of=0.01, allow_inf_nan=False)
 
 
 class OrgBudgetLimitSetting(BaseModel):
@@ -113,6 +121,7 @@ def _org_entry(org: str, snapshot: dict | None, settings: dict) -> dict:
         "owners": (snapshot or {}).get("admins", []),
         "member_count": len((snapshot or {}).get("members", [])),
         "enabled": entry.get("enabled") is True,
+        "org_budget_editable": entry.get("org_budget_editable") is True,
         "updated_by": entry.get("updated_by"),
         "updated_at": entry.get("updated_at"),
         "org_budgets": [_normalize(budget, "enterprise", enterprise) for budget in budgets],
@@ -132,24 +141,34 @@ def require_org_owner(request: Request, org: str) -> tuple[dict, dict]:
     return user, entry
 
 
-async def verify_org_budget_write(request: Request, org: str, login: str) -> tuple[dict, dict]:
-    """Org owner role and target membership, both checked live on GitHub.
+async def verify_org_editor(request: Request, org: str) -> tuple[dict, dict]:
+    """The org owner role, checked live on GitHub.
 
     A budget manager account has no GitHub role; its assignment and access level count instead.
     """
     user, entry = require_org_owner(request, org)
     require_edit_access(user)
-    is_account = user.get("auth_type") == AUTH_TYPE
-    api = api_manager.get_api_for_org(entry["org"])
+    if user.get("auth_type") != AUTH_TYPE:
+        own = await _live_membership(entry["org"], user["login"])
+        if not own or own.get("role") != "admin" or own.get("state") != "active":
+            raise _code(403, "org_owner_only")
+    return user, entry
+
+
+async def _live_membership(org: str, login: str) -> dict | None:
+    api = api_manager.get_api_for_org(org)
     if api is None:
         raise _code(503, "membership_unverified")
     try:
-        own = None if is_account else await api.get_org_membership(entry["org"], user["login"])
-        target = await api.get_org_membership(entry["org"], login)
+        return await api.get_org_membership(org, login)
     except Exception:
         raise _code(503, "membership_unverified") from None
-    if not is_account and (not own or own.get("role") != "admin" or own.get("state") != "active"):
-        raise _code(403, "org_owner_only")
+
+
+async def verify_org_budget_write(request: Request, org: str, login: str) -> tuple[dict, dict]:
+    """The editor's role and the target's membership, both checked live on GitHub."""
+    user, entry = await verify_org_editor(request, org)
+    target = await _live_membership(entry["org"], login)
     if not target or target.get("state") != "active":
         raise _code(403, "org_member_only")
     return user, entry
@@ -200,9 +219,8 @@ async def list_org_owners(request: Request):
     }
 
 
-@router.put("/data/org-owner-setting")
-async def update_org_owner_setting(params: OrgOwnerSetting, request: Request):
-    user = current_user(request, admin=True)
+async def _checked_snapshot(params: OrgOwnerSetting) -> tuple[str, dict]:
+    """The synced org; turning a permission on needs an org budget that exists on GitHub now."""
     snapshot = org_snapshot(params.org)
     if snapshot is None:
         raise _code(404, "org_not_synced")
@@ -217,9 +235,29 @@ async def update_org_owner_setting(params: OrgOwnerSetting, request: Request):
             raise _code(503, "org_budget_unknown") from None
         if not org_budgets(budgets, org):
             raise _code(400, "org_budget_missing")
+    return org, snapshot
+
+
+@router.put("/data/org-owner-setting")
+async def update_org_owner_setting(params: OrgOwnerSetting, request: Request):
+    user = current_user(request, admin=True)
+    org, snapshot = await _checked_snapshot(params)
     settings = set_org_enabled(org, params.enabled, user["login"])
     _append_audit_log({
         "timestamp": datetime.now(timezone.utc).isoformat(), "action": "set_org_owner_budget_access",
+        "actor": user["login"], "org": org, "enabled": params.enabled,
+    })
+    return _org_entry(org, snapshot, settings)
+
+
+@router.put("/data/org-owner-org-budget")
+async def update_org_budget_access(params: OrgOwnerSetting, request: Request):
+    """Whether the org's owners and budget manager accounts may change the org budget itself."""
+    user = current_user(request, admin=True)
+    org, snapshot = await _checked_snapshot(params)
+    settings = set_org_budget_editable(org, params.enabled)
+    _append_audit_log({
+        "timestamp": datetime.now(timezone.utc).isoformat(), "action": "set_org_budget_edit_access",
         "actor": user["login"], "org": org, "enabled": params.enabled,
     })
     return _org_entry(org, snapshot, settings)
@@ -300,12 +338,50 @@ async def org_owner_dashboard(request: Request, org: str, period: str = "all", s
         "ai_usage": _build_ai_usage_section(lowercase_logins(scoped_org_records(load_all_csv_records(CSV_TYPE_AI), enterprise, org, start, end, member_logins))),
         "usage": _build_usage_section(lowercase_logins(scoped_org_records(load_all_csv_records(CSV_TYPE_USAGE), enterprise, org, start, end, member_logins))),
         "org_budgets": [_normalize(budget, "enterprise", enterprise) for budget in matched_org_budgets],
+        "can_edit_org_budget": (
+            org_budget_editable(org) and budget_status == "live" and len(matched_org_budgets) == 1 and not is_view_only(user)
+        ),
         "member_budget_limit": limit_mode,
         "budget_status": budget_status,
         "budget_checked_at": checked_at,
         "budget_read_only_reason": read_only_reason,
         "user_budgets": user_budgets,
     }
+
+
+@router.put("/me/owned-org/org-budget")
+async def save_org_budget(params: OrgBudgetUpdate, request: Request):
+    """Change the amount of the org's existing AI credits budget, when an administrator allows it."""
+    user, entry = await verify_org_editor(request, params.org)
+    org, enterprise = entry["org"], entry["enterprise"]
+    matches = org_budgets(await _live_budgets(enterprise), org)
+    if not matches:
+        raise _code(403, "org_budget_missing")
+    if len(matches) > 1 or not matches[0].get("id"):
+        raise _code(409, "org_budget_ambiguous")
+    require_org_owner(request, org)
+    if not org_budget_editable(org):
+        raise _code(403, "org_budget_admin_only")
+    api = api_manager.get_api_for_enterprise(enterprise)
+    if api is None:
+        raise _code(503, "budgets_unavailable")
+    budget_id = str(matches[0]["id"])
+    try:
+        result = await api.update_budget("enterprise", enterprise, budget_id, {"budget_amount": params.amount})
+        if not isinstance(result, dict) or result.get("error"):
+            raise ValueError("Budget write failed")
+    except Exception:
+        raise _code(502, "budget_write_failed") from None
+    snapshot, cached = _cached_budget(enterprise, budget_id)
+    if snapshot is not None and cached is not None:
+        cached["budget_amount"] = params.amount
+        data_collector._save_json("budgets", enterprise, snapshot)
+    _append_audit_log({
+        "timestamp": datetime.now(timezone.utc).isoformat(), "action": "owner_set_org_budget",
+        "actor": user["login"], "org": org, "enterprise": enterprise, "amount": params.amount,
+        "previous_amount": matches[0].get("budget_amount"), "budget_id": budget_id,
+    })
+    return {"ok": True}
 
 
 @router.get("/me/owned-org/ai-credits.csv")

@@ -1,6 +1,6 @@
 # OctoFinance — Responsible AI & Security
 
-> Applies to **v2.4.0**.
+> Applies to **v2.4.1**.
 
 ## Responsible AI (RAI) Notes
 
@@ -124,6 +124,13 @@ cannot supply a budget ID, scope, product or enterprise. Individual budgets are
 enterprise-wide, so an org owner, a cost center owner and an administrator may
 all change the same member's budget; the latest write applies and each write is
 audited. Disabling an org removes the role on the next request.
+
+The organization budget itself can only be changed through the owner view while an
+administrator has turned on *May change the org budget* for that organization (off
+by default). Because this budget can be the ceiling of member budgets, the switch
+also lets its holders raise that ceiling. Only the amount is accepted; the budget
+is looked up on the server, and the role, the switch and the budget are checked on
+every write. Each change is audited with the previous amount.
 
 ### Budget Manager Accounts
 

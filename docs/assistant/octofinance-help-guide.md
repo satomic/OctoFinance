@@ -207,6 +207,8 @@ Most tabs have filters (organization, cost center, enterprise team, user, date r
 
 **Make someone a cost center owner**: [Cost Centers](#/dashboard/costcenter) › expand an active center › turn on **Cost center owner** next to the member. They sign in with that GitHub account and pick the center in the role dropdown. GitHub SSO must allow regular users ([GitHub SSO](#/settings/sso)).
 
+**Let owners change the organization budget itself**: [Org Owners](#/dashboard/orgowners) › turn on **May change the org budget** for the org (off by default). It applies to the org's owners and to budget manager accounts with **Can edit** access; they then see **Edit organization budget** in the organization view. The org budget can be the limit for member budgets, so they can raise that limit too.
+
 **Let someone without a GitHub account manage budgets** (assistant, finance): [Org Owners](#/dashboard/orgowners) › **Budget manager accounts** › **Add account** › username, **Can edit** or **View only**, organizations and cost centers. The initial password is shown once and must be changed at the first sign-in. **Reset password** also unlocks an account locked after 5 failed sign-ins (5 minutes). Disabling or deleting signs the account out immediately. No GitHub account or Copilot seat is needed.
 
 **Let organization owners set member budgets**: first create an AI credits budget for the organization on GitHub (enterprise billing › budgets, scope *Organization*), then [Org Owners](#/dashboard/orgowners) › **Sync org owners** › turn on **Owners may set member budgets** for the org. The switch stays greyed out for orgs that have no organization budget, are not in an enterprise, or are not synced yet; turning it on re-checks the org budget on GitHub. Optionally change the global budget limit on the same page. Turning the org off removes the role immediately.
@@ -234,14 +236,14 @@ Most tabs have filters (organization, cost center, enterprise team, user, date r
 - Switch views with the [role dropdown](#/me/role): **Personal view** or `Owner: <center> (<enterprise>)`. Roles refresh every minute and when the window regains focus.
 - The owner view has two tabs: **Usage** (AI Credit Cap status read-only, credit pool consumed / included / remaining, AI credits and cost, billed cost, members, charts by model and member, Input, Output & Cache) and **Settings** (member individual budgets).
 - Owners can set or edit **individual budgets** for members only when the AI Credit Cap is **enabled** and verified. With the cap off (or unknown), budgets are read-only, to avoid uncapped spending. Only administrators can change the cap. There is no maximum amount unless an administrator selects the **Organization budget + cost center credit pool** limit in [Org Owners](#/dashboard/orgowners); then a **Maximum** column shows it.
-- **Download AI credits CSV** in the Usage tab saves the rows behind the view (one per user, day and model, GitHub's report format) for the selected period; only the owned center.
+- **Download AI credits CSV** (button at the top right of the view, next to the tabs) saves the rows behind the view (one per user, day and model, GitHub's report format) for the selected period; only the owned center.
 - Owners cannot sync data, configure PATs/SSO, use the AI Chat, approve requests or see centers they do not own.
 
 ## Organization owners
 
 - An organization owner (GitHub *admin* role) gets the role only after an administrator turns it on for that org in [Org Owners](#/dashboard/orgowners), and only for orgs inside an enterprise. Pick `Organization owner: <org> (<enterprise>)` in the [role dropdown](#/me/role).
 - The view shows the organization budget (amount, consumed, remaining) and two tabs: **Organization usage** (AI credits and cost, billed cost, members, charts by model and member, Input, Output & Cache) with a scope switch: **Billed to this org** (default; records GitHub bills to the org, i.e. users whose Copilot seat comes from it, matching the bill and the org budget) or **All usage by members** (everything the org's current members used, whichever org is billed; can overlap other orgs) and **Settings** (member individual budgets).
-- **Download AI credits CSV** in the Organization usage tab saves one row per user, day and model for the selected period and scope. The data is what the administrator fetched for the whole enterprise; owners need no GitHub billing permission.
+- **Download AI credits CSV** (button at the top right of the view, next to the tabs) saves one row per user, day and model for the selected period and scope. The data is what the administrator fetched for the whole enterprise; owners need no GitHub billing permission.
 - Member budgets are editable only while the organization has an AI credits budget on GitHub. The global **Budget limit** set by an administrator caps each member's budget; the **Maximum** column shows it. With **Organization budget + cost center credit pool** the limit is the org budget plus the credit pool of the member's cost center ($0.01 per credit, only while that center's AI Credit Cap is on), because GitHub counts included credits against individual budgets while an org budget only covers paid usage. Before every save, the owner role, the member's membership, the org budget and (when it counts) the pool are checked again on GitHub.
 - A member has one individual budget across the enterprise, so cost center owners, other org owners or administrators may also change it; the latest save applies.
 
@@ -257,6 +259,8 @@ Most tabs have filters (organization, cost center, enterprise team, user, date r
 |---------|---------------|
 | Red "Data sync is failing" banner | The PAT it names: replace an expired/revoked token in [PATs](#/settings/pats) (**Replace token**); HTTP 403 may mean SSO authorization of the token is missing |
 | No seats / empty dashboards | PAT permissions, enterprise slug, then [Sync Data](#/toolbar/sync) and read the [Console](#/console) |
+| Uploaded CSV does not show up | The upload message names the type: AI usage files appear in [AI Usage](#/dashboard/ai), usage reports in [Usage Report](#/dashboard/usage). Check the date filter. Upload the original file from GitHub; Excel changes the dates when saving |
+| Cost center shows 0 members | Run [Sync Data](#/toolbar/sync) and read the [Console](#/console): it names every team or org whose members could not be read. Enterprise teams need a classic PAT with `read:enterprise` |
 | Empty AI Usage or Usage Report | No CSV yet or the date range is outside the data: [Fetch CSV](#/toolbar/fetch-csv) / [Upload CSV](#/toolbar/upload-csv); check the `AI:`/`U:` dates in the top bar |
 | Current Month charts lag behind | CSV reports are only as new as the last fetch; budgets are live |
 | Fetch CSV fails | Token needs `manage_billing:enterprise` and an enterprise admin/billing manager owner; see the [Console](#/console); tune [CSV Fetch](#/settings/csv) timeout |

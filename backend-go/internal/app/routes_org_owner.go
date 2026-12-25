@@ -21,16 +21,18 @@ func init() { registerRoutes(registerOrgOwnerRoutes) }
 func registerOrgOwnerRoutes(r *Router) {
 	r.Handle("GET /api/data/org-owners", orgoList)
 	r.Handle("PUT /api/data/org-owner-setting", orgoUpdateSetting)
+	r.Handle("PUT /api/data/org-owner-org-budget", orgoUpdateOrgBudgetAccess)
 	r.Handle("PUT /api/data/org-owner-budget-limit", orgoUpdateLimit)
 	r.Handle("GET /api/me/owned-orgs", orgoMyOrgs)
 	r.Handle("GET /api/me/owned-org", orgoDashboard)
 	r.Handle("GET /api/me/owned-org/ai-credits.csv", orgoDownloadAICredits)
 	r.Handle("PUT /api/me/owned-org/user-budget", orgoSaveUserBudget)
+	r.Handle("PUT /api/me/owned-org/org-budget", orgoSaveOrgBudget)
 }
 
 // ---------------------------------------------------------------------------
 // Settings (data/org_owner_settings.json):
-// {"member_budget_limit": mode, "orgs": {org_lower: {enabled, updated_by, updated_at}}}
+// {"member_budget_limit": mode, "orgs": {org_lower: {enabled, updated_by, updated_at, org_budget_editable}}}
 // ---------------------------------------------------------------------------
 
 const ScopeOrganization = "organization"
@@ -93,8 +95,22 @@ func updateOrgOwnerSettings(change func(jx.M)) jx.M {
 // SetOrgOwnerEnabled lets (or stops) an org's owners act as owners.
 func SetOrgOwnerEnabled(org string, enabled bool, actor string) jx.M {
 	return updateOrgOwnerSettings(func(s jx.M) {
-		jx.Map(s["orgs"])[strings.ToLower(org)] = jx.M{"enabled": enabled, "updated_by": actor, "updated_at": jx.NowISO()}
+		orgs := jx.Map(s["orgs"])
+		orgs[strings.ToLower(org)] = jx.Merge(jx.Map(orgs[strings.ToLower(org)]), jx.M{"enabled": enabled, "updated_by": actor, "updated_at": jx.NowISO()})
 	})
+}
+
+// SetOrgBudgetEditable also lets the org's owners and its budget manager
+// accounts change the org budget itself, which is the ceiling of member budgets.
+func SetOrgBudgetEditable(org string, editable bool) jx.M {
+	return updateOrgOwnerSettings(func(s jx.M) {
+		orgs := jx.Map(s["orgs"])
+		orgs[strings.ToLower(org)] = jx.Merge(jx.Map(orgs[strings.ToLower(org)]), jx.M{"org_budget_editable": editable})
+	})
+}
+
+func orgBudgetEditable(org string) bool {
+	return jx.GetMap(jx.GetMap(LoadOrgOwnerSettings(), "orgs"), strings.ToLower(org))["org_budget_editable"] == true
 }
 
 // SetMemberBudgetLimit picks the global ceiling for budgets set by owners.
@@ -369,16 +385,17 @@ func orgoEntry(org string, snap jx.M, settings jx.M) jx.M {
 		syncedAt = snap["synced_at"]
 	}
 	return jx.M{
-		"org":          org,
-		"enterprise":   enterprise,
-		"synced":       snap != nil,
-		"synced_at":    syncedAt,
-		"owners":       orgoListOf(snap, "admins"),
-		"member_count": len(jx.GetMaps(snap, "members")),
-		"enabled":      entry["enabled"] == true,
-		"updated_by":   entry["updated_by"],
-		"updated_at":   entry["updated_at"],
-		"org_budgets":  orgoNormalize(budgets, jx.Str(enterprise)),
+		"org":                 org,
+		"enterprise":          enterprise,
+		"synced":              snap != nil,
+		"synced_at":           syncedAt,
+		"owners":              orgoListOf(snap, "admins"),
+		"member_count":        len(jx.GetMaps(snap, "members")),
+		"enabled":             entry["enabled"] == true,
+		"org_budget_editable": entry["org_budget_editable"] == true,
+		"updated_by":          entry["updated_by"],
+		"updated_at":          entry["updated_at"],
+		"org_budgets":         orgoNormalize(budgets, jx.Str(enterprise)),
 	}
 }
 
@@ -395,9 +412,21 @@ func orgoRequireOwner(c *Ctx, org string) (jx.M, jx.M, *ccoHTTPError) {
 	return nil, nil, &ccoHTTPError{403, "You are not an enabled owner of this organization"}
 }
 
-// orgoVerifyBudgetWrite checks the owner role and target membership live on GitHub.
-// A budget manager account has no GitHub role; its assignment and access level count instead.
-func orgoVerifyBudgetWrite(c *Ctx, org, login string) (jx.M, jx.M, *ccoHTTPError) {
+func orgoLiveMembership(ctx context.Context, org, login string) (jx.M, *ccoHTTPError) {
+	api := APIs.APIForOrg(org)
+	if api == nil {
+		return nil, orgoCode(503, "membership_unverified")
+	}
+	membership, err := api.GetOrgMembership(ctx, org, login)
+	if err != nil {
+		return nil, orgoCode(503, "membership_unverified")
+	}
+	return membership, nil
+}
+
+// orgoVerifyEditor checks the org owner role live on GitHub. A budget manager
+// account has no GitHub role; its assignment and access level count instead.
+func orgoVerifyEditor(c *Ctx, org string) (jx.M, jx.M, *ccoHTTPError) {
 	user, entry, herr := orgoRequireOwner(c, org)
 	if herr != nil {
 		return nil, nil, herr
@@ -405,24 +434,27 @@ func orgoVerifyBudgetWrite(c *Ctx, org, login string) (jx.M, jx.M, *ccoHTTPError
 	if isViewOnly(user) {
 		return nil, nil, orgoCode(403, "view_only")
 	}
-	ctx := c.R.Context()
-	name := jx.Str(entry["org"])
-	api := APIs.APIForOrg(name)
-	if api == nil {
-		return nil, nil, orgoCode(503, "membership_unverified")
-	}
 	if !isAccount(user) {
-		own, err := api.GetOrgMembership(ctx, name, jx.Str(user["login"]))
-		if err != nil {
-			return nil, nil, orgoCode(503, "membership_unverified")
+		own, herr := orgoLiveMembership(c.R.Context(), jx.Str(entry["org"]), jx.Str(user["login"]))
+		if herr != nil {
+			return nil, nil, herr
 		}
 		if own == nil || own["role"] != "admin" || own["state"] != "active" {
 			return nil, nil, orgoCode(403, "org_owner_only")
 		}
 	}
-	target, err := api.GetOrgMembership(ctx, name, login)
-	if err != nil {
-		return nil, nil, orgoCode(503, "membership_unverified")
+	return user, entry, nil
+}
+
+// orgoVerifyBudgetWrite checks the editor's role and the target's membership live on GitHub.
+func orgoVerifyBudgetWrite(c *Ctx, org, login string) (jx.M, jx.M, *ccoHTTPError) {
+	user, entry, herr := orgoVerifyEditor(c, org)
+	if herr != nil {
+		return nil, nil, herr
+	}
+	target, herr := orgoLiveMembership(c.R.Context(), jx.Str(entry["org"]), login)
+	if herr != nil {
+		return nil, nil, herr
 	}
 	if target == nil || target["state"] != "active" {
 		return nil, nil, orgoCode(403, "org_member_only")
@@ -497,6 +529,20 @@ func orgoList(c *Ctx) any {
 }
 
 func orgoUpdateSetting(c *Ctx) any {
+	return orgoSetPermission(c, "set_org_owner_budget_access", SetOrgOwnerEnabled)
+}
+
+// orgoUpdateOrgBudgetAccess: whether the org's owners and budget manager
+// accounts may change the org budget itself.
+func orgoUpdateOrgBudgetAccess(c *Ctx) any {
+	return orgoSetPermission(c, "set_org_budget_edit_access", func(org string, enabled bool, _ string) jx.M {
+		return SetOrgBudgetEditable(org, enabled)
+	})
+}
+
+// orgoSetPermission turns an org permission on or off; turning it on needs an
+// org budget that exists on GitHub now.
+func orgoSetPermission(c *Ctx, action string, set func(org string, enabled bool, actor string) jx.M) any {
 	body, keys, resp := ccoBody(c)
 	if resp != nil {
 		return resp
@@ -538,9 +584,9 @@ func orgoUpdateSetting(c *Ctx) any {
 		}
 	}
 	actor := jx.Str(user["login"])
-	settings := SetOrgOwnerEnabled(org, enabled, actor)
+	settings := set(org, enabled, actor)
 	AppendAuditLog(jx.M{
-		"timestamp": jx.NowISO(), "action": "set_org_owner_budget_access",
+		"timestamp": jx.NowISO(), "action": action,
 		"actor": actor, "org": org, "enabled": enabled,
 	})
 	return orgoEntry(org, snap, settings)
@@ -672,6 +718,7 @@ func orgoDashboard(c *Ctx) any {
 		"ai_usage":                BuildAIUsageSection(lowercaseLogins(orgoScopedRecords(LoadAllCSVRecords(CSVTypeAI), enterprise, org, start, end, memberLogins))),
 		"usage":                   BuildUsageSection(lowercaseLogins(orgoScopedRecords(LoadAllCSVRecords(CSVTypeUsage), enterprise, org, start, end, memberLogins))),
 		"org_budgets":             orgoNormalize(matched, enterprise),
+		"can_edit_org_budget":     orgBudgetEditable(org) && budgetStatus == "live" && len(matched) == 1 && !isViewOnly(user),
 		"member_budget_limit":     limitMode,
 		"budget_status":           budgetStatus,
 		"budget_checked_at":       checkedAt,
@@ -723,6 +770,66 @@ func orgoDownloadAICredits(c *Ctx) any {
 	}
 	SendCSVExport(c.W, name, CSVColumns(CSVTypeAI), records)
 	return nil
+}
+
+// orgoSaveOrgBudget changes the amount of the org's existing AI credits budget, when an administrator allows it.
+func orgoSaveOrgBudget(c *Ctx) any {
+	body, keys, resp := ccoBody(c)
+	if resp != nil {
+		return resp
+	}
+	v := &ccoValidator{body: body}
+	rawOrg := v.str("org", nil)
+	amount, ok := v.number("amount")
+	if ok && (math.IsNaN(amount) || math.IsInf(amount, 0) || amount < 0 || !ccoMultipleOf(amount, 0.01)) {
+		v.add(jx.M{"type": "value_error", "loc": jx.L{"body", "amount"}, "msg": "Input should be a multiple of 0.01 and at least 0", "input": body["amount"]})
+	}
+	v.forbidExtra(keys, "org", "amount")
+	if r := v.result(); r != nil {
+		return r
+	}
+	ctx := c.R.Context()
+	user, entry, herr := orgoVerifyEditor(c, rawOrg)
+	if herr != nil {
+		return herr.resp()
+	}
+	org, enterprise := jx.Str(entry["org"]), jx.Str(entry["enterprise"])
+	budgets, herr := orgoLiveBudgets(ctx, enterprise)
+	if herr != nil {
+		return herr.resp()
+	}
+	matches := OrgBudgets(budgets, org)
+	if len(matches) == 0 {
+		return orgoCode(403, "org_budget_missing").resp()
+	}
+	if len(matches) > 1 || !jx.Truthy(matches[0]["id"]) {
+		return orgoCode(409, "org_budget_ambiguous").resp()
+	}
+	if _, _, herr := orgoRequireOwner(c, org); herr != nil {
+		return herr.resp()
+	}
+	if !orgBudgetEditable(org) {
+		return orgoCode(403, "org_budget_admin_only").resp()
+	}
+	api := APIs.APIForEnterprise(enterprise)
+	if api == nil {
+		return orgoCode(503, "budgets_unavailable").resp()
+	}
+	budgetID := jx.Str(matches[0]["id"])
+	result := api.UpdateBudget(ctx, "enterprise", enterprise, budgetID, jx.M{"budget_amount": amount})
+	if result == nil || jx.Truthy(result["error"]) {
+		return orgoCode(502, "budget_write_failed").resp()
+	}
+	if snapshot, cached := cachedBudget(enterprise, budgetID); cached != nil {
+		cached["budget_amount"] = amount
+		Collector.SaveJSON("budgets", enterprise, snapshot)
+	}
+	AppendAuditLog(jx.M{
+		"timestamp": jx.NowISO(), "action": "owner_set_org_budget",
+		"actor": jx.Str(user["login"]), "org": org, "enterprise": enterprise, "amount": amount,
+		"previous_amount": matches[0]["budget_amount"], "budget_id": budgetID,
+	})
+	return jx.M{"ok": true}
 }
 
 func orgoSaveUserBudget(c *Ctx) any {

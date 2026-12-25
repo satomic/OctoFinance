@@ -6,7 +6,11 @@ They only act as owners for an org after an administrator enables it in
 individual budgets that owners set (see ``LIMIT_MODES``):
 
     {"member_budget_limit": "org_budget",
-     "orgs": {org_lower: {"enabled": bool, "updated_by": str, "updated_at": str}}}
+     "orgs": {org_lower: {"enabled": bool, "updated_by": str, "updated_at": str,
+                          "org_budget_editable": bool}}}
+
+``org_budget_editable`` also lets the org's owners and its budget manager
+accounts change the org budget itself, which is the ceiling of member budgets.
 
 GitHub counts a user budget against everything the user consumes, included
 credits and paid usage alike, while an org budget only covers paid usage after
@@ -72,12 +76,22 @@ def _update_settings(change) -> dict:
 
 def set_org_enabled(org: str, enabled: bool, actor: str) -> dict:
     def change(settings: dict) -> None:
-        settings["orgs"][org.lower()] = {
+        settings["orgs"].setdefault(org.lower(), {}).update({
             "enabled": enabled,
             "updated_by": actor,
             "updated_at": datetime.now(timezone.utc).isoformat(),
-        }
+        })
     return _update_settings(change)
+
+
+def set_org_budget_editable(org: str, editable: bool) -> dict:
+    def change(settings: dict) -> None:
+        settings["orgs"].setdefault(org.lower(), {})["org_budget_editable"] = editable
+    return _update_settings(change)
+
+
+def org_budget_editable(org: str) -> bool:
+    return load_settings()["orgs"].get(org.lower(), {}).get("org_budget_editable") is True
 
 
 def set_member_budget_limit(mode: str) -> dict:

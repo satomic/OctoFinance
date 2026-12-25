@@ -1,6 +1,6 @@
 # OctoFinance — Architecture
 
-> Applies to **v2.4.0**.
+> Applies to **v2.4.1**.
 
 ## Backends
 

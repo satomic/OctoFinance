@@ -2239,15 +2239,35 @@ label.login-field > span {
 }
 
 .ai-credits-download {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ai-credits-download .btn:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.ai-credits-download-error {
+  color: var(--danger);
+  font-size: 12px;
+}
+
+.org-budget-actions {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 12px;
+  gap: 12px;
   margin: 12px 0;
 }
 
-.ai-credits-download .cc-owner-setting-description {
-  margin: 0;
+.org-owner-table .cc-th {
+  white-space: normal;
+}
+
+.org-budget-access-hint {
+  margin: 10px 0 0;
 }
 
 .settings-modal-body .budget-req-field + .budget-req-field {

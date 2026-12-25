@@ -27,6 +27,9 @@ import io
 import logging
 import math
 import re
+import shutil
+from collections import Counter
+from datetime import date
 from pathlib import Path
 from urllib.parse import quote
 
@@ -126,6 +129,77 @@ def _union_fields(base: list[str], extra: list[str]) -> list[str]:
     return merged
 
 
+_ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_YEAR_FIRST = re.compile(r"(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[ T].*)?")
+_YEAR_LAST = re.compile(r"(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?:[ T].*)?")
+
+
+def _iso_dates(values: set[str]) -> tuple[dict[str, str], list[str]]:
+    """Map dates as spreadsheets rewrite them (2026/9/1, 9/30/2026) to ISO.
+
+    Everything here filters, merges and sorts on the date as text, so one
+    format is required. Returns (mapping, values that cannot be read). Whether
+    9/1/2026 is month or day first is only accepted when other dates of the
+    same file settle it.
+    """
+    mapping: dict[str, str] = {}
+    year_last: dict[str, tuple[int, int, int]] = {}
+    parts: dict[str, tuple[int, int, int]] = {}
+    for value in values:
+        text = value.strip().replace("年", "-").replace("月", "-").replace("日", "")
+        if match := _YEAR_FIRST.fullmatch(text):
+            parts[value] = tuple(map(int, match.groups()))
+        elif match := _YEAR_LAST.fullmatch(text):
+            year_last[value] = tuple(map(int, match.groups()))
+    day_first = any(first > 12 for first, _, _ in year_last.values())
+    month_first = any(second > 12 for _, second, _ in year_last.values())
+    if day_first != month_first:
+        for value, (first, second, year) in year_last.items():
+            parts[value] = (year, second, first) if day_first else (year, first, second)
+    for value, (year, month, day) in parts.items():
+        try:
+            mapping[value] = date(year, month, day).isoformat()
+        except ValueError:
+            pass
+    return mapping, sorted(values - mapping.keys())
+
+
+def _repair_stored_dates(csv_type: str, fields: list[str], rows: list[dict]) -> list[dict]:
+    """Bring rows stored before dates were normalized on import to ISO dates.
+
+    A day imported in two formats was kept twice; the variant with more rows
+    stays (the ISO one when equal). The original file is kept as a backup.
+    """
+    counts = Counter(row.get("date") or "" for row in rows)
+    odd = {value for value in counts if value and not _ISO_DATE.fullmatch(value)}
+    mapping = _iso_dates(odd)[0] if odd else {}
+    if not mapping:
+        return rows
+    winner: dict[str, str] = {}
+    for value in counts:
+        iso = mapping.get(value, value)
+        rank = (counts[value], value == iso, value)
+        if iso not in winner or rank > (counts[winner[iso]], winner[iso] == iso, winner[iso]):
+            winner[iso] = value
+    repaired = [
+        {**row, "date": iso} for row in rows
+        if winner[iso := mapping.get(row.get("date") or "", row.get("date") or "")] == (row.get("date") or "")
+    ]
+    repaired.sort(key=lambda r: (r["date"], r.get("username") or ""))
+    path = latest_csv_path(csv_type)
+    shutil.copy2(path, path.with_suffix(".before-date-repair.bak"))
+    _write_csv(path, fields, repaired)
+    logger.info("[csv_store] normalized %d date(s) in %s, dropped %d duplicate row(s)",
+                len(mapping), path.name, len(rows) - len(repaired))
+    return repaired
+
+
+def _read_latest(csv_type: str) -> tuple[list[str], list[dict]]:
+    ensure_migrated(csv_type)
+    fields, rows = _read_csv(latest_csv_path(csv_type))
+    return fields, _repair_stored_dates(csv_type, fields, rows)
+
+
 def _merge_by_date(
     old_fields: list[str], old_rows: list[dict],
     new_fields: list[str], new_rows: list[dict],
@@ -177,8 +251,7 @@ def ensure_migrated(csv_type: str) -> int:
 
 def load_all_csv_records(csv_type: str = CSV_TYPE_AI) -> list[dict]:
     """Load every stored record for the given CSV type."""
-    ensure_migrated(csv_type)
-    return _read_csv(latest_csv_path(csv_type))[1]
+    return _read_latest(csv_type)[1]
 
 
 def csv_columns(csv_type: str) -> list[str]:
@@ -236,13 +309,23 @@ def ingest_csv_text(text: str) -> dict:
     if not rows:
         return {"error": "CSV file is empty."}
 
+    mapping, unreadable = _iso_dates({r["date"] for r in rows if r.get("date")})
+    if unreadable:
+        return {
+            "error": f"The dates in this file cannot be read (for example \"{unreadable[0]}\"). Upload the file as "
+                     "downloaded from GitHub, without saving it in a spreadsheet program first.",
+            "code": "unreadable_date", "value": unreadable[0],
+        }
+    for row in rows:
+        if row.get("date"):
+            row["date"] = mapping[row["date"]]
+
     dates = [r.get("date", "") for r in rows if r.get("date")]
     date_min = min(dates) if dates else "unknown"
     date_max = max(dates) if dates else "unknown"
 
-    ensure_migrated(csv_type)
     latest = latest_csv_path(csv_type)
-    old_fields, old_rows = _read_csv(latest)
+    old_fields, old_rows = _read_latest(csv_type)
     old_keys = {_dedup_key(csv_type, r) for r in old_rows}
 
     fields, merged, superseded = _merge_by_date(

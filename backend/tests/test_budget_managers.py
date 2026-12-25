@@ -112,11 +112,19 @@ class BudgetManagerTests(unittest.TestCase):
         self.assertEqual(client.put("/api/me/owned-org/user-budget", json={**org_budget, "amount": 101}).json()["detail"]["code"], "exceeds_budget_limit")
         self.assertEqual(client.put("/api/me/owned-org/user-budget", json={**org_budget, "login": "ghost"}).json()["detail"]["code"], "org_member_only")
         self.assertEqual(self.api.create_budget.await_count, 2)
+        self.api.update_budget.return_value = {"budget": {"id": "b"}}
+        total = {"org": "Acme", "amount": 500}
+        self.assertEqual(client.put("/api/me/owned-org/org-budget", json=total).json()["detail"]["code"], "org_budget_admin_only")
+        org_owners.set_org_budget_editable("Acme", True)
+        self.assertEqual(client.put("/api/me/owned-org/org-budget", json=total).status_code, 200)
+        self.assertEqual(client.put("/api/me/owned-org/org-budget", json={**total, "org": "Other"}).status_code, 403)
         update = {"display_name": "Amy", "access": "view", "enabled": True, "orgs": ["Acme"], "cost_centers": [{"enterprise": "ent", "id": "one"}]}
         self.assertEqual(self.admin.put("/api/data/budget-managers/amy", json=update).status_code, 200)
         self.assertEqual(client.put("/api/me/owned-org/user-budget", json=org_budget).json()["detail"]["code"], "view_only")
         self.assertEqual(client.put("/api/me/owned-cost-center/user-budget", json=center_budget).json()["detail"]["code"], "view_only")
         self.assertEqual(client.get("/api/me/owned-org?org=Acme").json()["budget_read_only_reason"], "view_only")
+        self.assertFalse(client.get("/api/me/owned-org?org=Acme").json()["can_edit_org_budget"])
+        self.assertEqual(client.put("/api/me/owned-org/org-budget", json=total).json()["detail"]["code"], "view_only")
         self.assertEqual(self.api.create_budget.await_count, 2)
 
     def test_disable_reset_and_delete_end_sessions(self):

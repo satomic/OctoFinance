@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useI18n } from "../contexts/I18nContext";
+import { AiCreditsDownload } from "./AiCreditsDownload";
 import { OwnerBudgetEditor, OwnerSection, OwnerUsageSections } from "./OwnerShared";
 import { useOwnerFormatters } from "../hooks/useOwnerFormatters";
 import { useBudgetLimitText } from "../hooks/useBudgetLimitText";
@@ -78,6 +79,7 @@ export function OwnerCostCenterDashboard({ center, period, isAccount }: Props) {
     </div>
   );
 
+  const downloadUrl = `/api/me/owned-cost-center/ai-credits.csv?${new URLSearchParams({ enterprise: center.enterprise, cost_center_id: center.id, period })}`;
   const pool = data.cost_center.ai_credit_pool_state;
   const consumed = pool?.current_amount;
   const allowance = pool?.target_amount;
@@ -89,6 +91,7 @@ export function OwnerCostCenterDashboard({ center, period, isAccount }: Props) {
       <div className="csv-filters cc-owner-toolbar">
         <div className="cc-owner-heading"><h2>{center.name}</h2><span className="cc-user-muted">{center.enterprise} · {t(isAccount ? "budgetManager.role" : "ccOwner.owner")}</span></div>
         <div className="cc-owner-toolbar-actions">
+          <AiCreditsDownload key={downloadUrl} url={downloadUrl} hasData={data.ai_usage.has_data} />
           <div className="view-toggle">
             <button className={`btn btn-small btn-toggle ${tab === "usage" ? "btn-toggle-active" : ""}`} onClick={() => setTab("usage")}>{t("ccOwner.usage")}</button>
             <button className={`btn btn-small btn-toggle ${tab === "settings" ? "btn-toggle-active" : ""}`} onClick={() => setTab("settings")}>{t("settings.title")}</button>
@@ -124,7 +127,7 @@ export function OwnerCostCenterDashboard({ center, period, isAccount }: Props) {
       {tab === "usage" ? (
         <>
           {data.ambiguous_billing_scope && <p className="settings-error" role="status">{t("ccOwner.ambiguous")}</p>}
-          <OwnerUsageSections aiUsage={data.ai_usage} usage={data.usage} memberCount={data.cost_center.member_count} avatars={avatars} noUsageText={t("ccOwner.noUsage")} downloadUrl={`/api/me/owned-cost-center/ai-credits.csv?${new URLSearchParams({ enterprise: center.enterprise, cost_center_id: center.id, period })}`} />
+          <OwnerUsageSections aiUsage={data.ai_usage} usage={data.usage} memberCount={data.cost_center.member_count} avatars={avatars} noUsageText={t("ccOwner.noUsage")} />
         </>
       ) : (
         <>

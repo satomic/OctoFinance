@@ -276,7 +276,7 @@ Both require the PAT to carry the **`manage_billing:copilot`** scope; without it
 ![Requests review tab with request KPIs, approval controls and the request table](images/requests_review_en.png)
 
 > Org Owners
-![Org Owners tab with the three budget limit options and, per organization, its owners, members, organization budget and the switch that lets owners set member budgets](images/budget_limit_admin_en.png)
+![Org Owners tab with the three budget limit options and, per organization, its owners, members, organization budget and the switch that lets owners set member budgets](images/org_budget_access_en.png)
 
 > Audit Log
 ![Audit Log tab with one readable sentence per change, grouped by day, with category tags, a Failed badge and one row expanded to its details](images/audit_log_en.png)

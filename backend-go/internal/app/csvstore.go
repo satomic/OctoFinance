@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -254,6 +255,134 @@ func unionFields(base, extra []string) []string {
 	return merged
 }
 
+var (
+	csvISODate   = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
+	csvYearFirst = regexp.MustCompile(`^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[ T].*)?$`)
+	csvYearLast  = regexp.MustCompile(`^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?:[ T].*)?$`)
+	csvCJKDate   = strings.NewReplacer("年", "-", "月", "-", "日", "")
+)
+
+// csvISODates maps dates as spreadsheets rewrite them (2026/9/1, 9/30/2026) to
+// ISO. Everything here filters, merges and sorts on the date as text, so one
+// format is required. It also returns the values that cannot be read. Whether
+// 9/1/2026 is month or day first is only accepted when other dates of the same
+// file settle it.
+func csvISODates(values []string) (map[string]string, []string) {
+	parts, yearLast := map[string][3]int{}, map[string][3]int{}
+	numbers := func(m []string) (out [3]int) {
+		for i := range out {
+			out[i], _ = strconv.Atoi(m[i+1])
+		}
+		return out
+	}
+	dayFirst, monthFirst := false, false
+	for _, value := range values {
+		text := csvCJKDate.Replace(strings.TrimSpace(value))
+		if m := csvYearFirst.FindStringSubmatch(text); m != nil {
+			parts[value] = numbers(m)
+		} else if m := csvYearLast.FindStringSubmatch(text); m != nil {
+			n := numbers(m)
+			yearLast[value] = n
+			dayFirst = dayFirst || n[0] > 12
+			monthFirst = monthFirst || n[1] > 12
+		}
+	}
+	if dayFirst != monthFirst {
+		for value, n := range yearLast {
+			if dayFirst {
+				parts[value] = [3]int{n[2], n[1], n[0]}
+			} else {
+				parts[value] = [3]int{n[2], n[0], n[1]}
+			}
+		}
+	}
+	mapping, unreadable := map[string]string{}, []string{}
+	for _, value := range values {
+		n, ok := parts[value]
+		iso := fmt.Sprintf("%04d-%02d-%02d", n[0], n[1], n[2])
+		if _, err := time.Parse("2006-01-02", iso); !ok || err != nil {
+			unreadable = append(unreadable, value)
+			continue
+		}
+		mapping[value] = iso
+	}
+	sort.Strings(unreadable)
+	return mapping, unreadable
+}
+
+// repairStoredDatesLocked brings rows stored before dates were normalized on
+// import to ISO dates. A day imported in two formats was kept twice; the
+// variant with more rows stays (the ISO one when equal). The original file is
+// kept as a backup.
+func repairStoredDatesLocked(path string, fields []string, rows []CSVRecord) []CSVRecord {
+	counts := map[string]int{}
+	for _, r := range rows {
+		counts[r["date"]]++
+	}
+	odd := []string{}
+	for value := range counts {
+		if value != "" && !csvISODate.MatchString(value) {
+			odd = append(odd, value)
+		}
+	}
+	mapping, _ := csvISODates(odd)
+	if len(mapping) == 0 {
+		return rows
+	}
+	isoOf := func(value string) string {
+		if iso, ok := mapping[value]; ok {
+			return iso
+		}
+		return value
+	}
+	better := func(a, b, iso string) bool {
+		if counts[a] != counts[b] {
+			return counts[a] > counts[b]
+		}
+		if (a == iso) != (b == iso) {
+			return a == iso
+		}
+		return a > b
+	}
+	winner := map[string]string{}
+	for value := range counts {
+		iso := isoOf(value)
+		if current, ok := winner[iso]; !ok || better(value, current, iso) {
+			winner[iso] = value
+		}
+	}
+	repaired := make([]CSVRecord, 0, len(rows))
+	for _, r := range rows {
+		iso := isoOf(r["date"])
+		if winner[iso] != r["date"] {
+			continue
+		}
+		r["date"] = iso
+		repaired = append(repaired, r)
+	}
+	sortCSVRows(repaired)
+	if original, err := os.ReadFile(path); err != nil {
+		Logger.Warn(fmt.Sprintf("Could not back up %s: %v", path, err))
+	} else if err := jx.WriteFileAtomic(strings.TrimSuffix(path, ".csv")+".before-date-repair.bak", original); err != nil {
+		Logger.Warn(fmt.Sprintf("Could not back up %s: %v", path, err))
+	} else if err := writeCSVFile(path, fields, repaired); err != nil {
+		Logger.Warn(fmt.Sprintf("Could not save %s: %v", path, err))
+	} else {
+		Logger.Info(fmt.Sprintf("[csv_store] normalized %d date(s) in %s, dropped %d duplicate row(s)",
+			len(mapping), filepath.Base(path), len(rows)-len(repaired)))
+	}
+	return repaired
+}
+
+func sortCSVRows(rows []CSVRecord) {
+	sort.SliceStable(rows, func(i, j int) bool {
+		if rows[i]["date"] != rows[j]["date"] {
+			return rows[i]["date"] < rows[j]["date"]
+		}
+		return rows[i]["username"] < rows[j]["username"]
+	})
+}
+
 func mergeByDate(oldFields []string, oldRows []CSVRecord, newFields []string, newRows []CSVRecord) ([]string, []CSVRecord, int) {
 	covered := jx.StrSet{}
 	for _, r := range newRows {
@@ -275,12 +404,7 @@ func mergeByDate(oldFields []string, oldRows []CSVRecord, newFields []string, ne
 		fields = append([]string{}, newFields...)
 	}
 	merged := append(kept, newRows...)
-	sort.SliceStable(merged, func(i, j int) bool {
-		if merged[i]["date"] != merged[j]["date"] {
-			return merged[i]["date"] < merged[j]["date"]
-		}
-		return merged[i]["username"] < merged[j]["username"]
-	})
+	sortCSVRows(merged)
 	return fields, merged, superseded
 }
 
@@ -353,9 +477,13 @@ func LoadAllCSVRecords(csvType string) []CSVRecord {
 	if v, ok := csvCache.get(path, st); ok {
 		return v.([]CSVRecord)
 	}
-	_, rows := readCSVFile(path)
+	fields, rows := readCSVFile(path)
 	if rows == nil {
 		rows = []CSVRecord{}
+	}
+	rows = repairStoredDatesLocked(path, fields, rows)
+	if repaired, err := os.Stat(path); err == nil {
+		st = repaired
 	}
 	csvCache.put(path, st, rows)
 	return rows
@@ -444,9 +572,24 @@ func IngestCSVText(text string) jx.M {
 	if len(rows) == 0 {
 		return jx.M{"error": "CSV file is empty."}
 	}
+	raw := jx.StrSet{}
+	for _, r := range rows {
+		if r["date"] != "" {
+			raw.Add(r["date"])
+		}
+	}
+	mapping, unreadable := csvISODates(raw.Sorted())
+	if len(unreadable) > 0 {
+		return jx.M{
+			"error": fmt.Sprintf("The dates in this file cannot be read (for example \"%s\"). Upload the file as "+
+				"downloaded from GitHub, without saving it in a spreadsheet program first.", unreadable[0]),
+			"code": "unreadable_date", "value": unreadable[0],
+		}
+	}
 	dates := []string{}
 	for _, r := range rows {
 		if r["date"] != "" {
+			r["date"] = mapping[r["date"]]
 			dates = append(dates, r["date"])
 		}
 	}
@@ -466,6 +609,7 @@ func IngestCSVText(text string) jx.M {
 		oldFields = csvHeader(latest)
 	} else {
 		oldFields, oldRows = readCSVFile(latest)
+		oldRows = repairStoredDatesLocked(latest, oldFields, oldRows)
 	}
 	oldKeys := jx.StrSet{}
 	for _, r := range oldRows {

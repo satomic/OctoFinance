@@ -609,7 +609,7 @@ func nilIfEmpty(m jx.M) any {
 }
 
 // expandCostCenterMembers expands resources into a flat member list.
-func (dc *DataCollector) expandCostCenterMembers(ctx context.Context, cc jx.M, api *ghapi.Client, logFn LogFn) jx.L {
+func (dc *DataCollector) expandCostCenterMembers(ctx context.Context, cc jx.M, api *ghapi.Client, enterprise string, logFn LogFn) jx.L {
 	members := jx.L{}
 	seen := jx.StrSet{}
 	add := func(raw jx.M, sourceType, sourceName string) {
@@ -636,20 +636,28 @@ func (dc *DataCollector) expandCostCenterMembers(ctx context.Context, cc jx.M, a
 		switch rtype {
 		case "User":
 			add(jx.M{"login": rname}, "User", rname)
-		case "Org":
-			orgMembers := api.GetOrgMembers(ctx, rname)
-			for _, m := range orgMembers {
-				add(m, "Org", rname)
+		case "Org", "Team":
+			api.ConsumeFailure()
+			var found []jx.M
+			// "org/team-slug" is an organization team, anything else an enterprise team ("ent:team")
+			if org, team, isOrgTeam := strings.Cut(rname, "/"); rtype == "Org" {
+				found = api.GetOrgMembers(ctx, rname)
+			} else if isOrgTeam {
+				found = api.GetTeamMembers(ctx, org, team)
+			} else {
+				found = api.GetEnterpriseTeamMembers(ctx, enterprise, rname)
 			}
-			logFn.log("info", fmt.Sprintf("    Org '%s': %d members", rname, len(orgMembers)))
-		case "Team":
-			parts := strings.SplitN(rname, "/", 2)
-			if len(parts) == 2 && parts[0] != "" {
-				teamMembers := api.GetTeamMembers(ctx, parts[0], parts[1])
-				for _, m := range teamMembers {
-					add(m, "Team", rname)
+			for _, m := range found {
+				add(m, rtype, rname)
+			}
+			if failure := api.ConsumeFailure(); failure != nil {
+				reason := jx.Str(failure["detail"])
+				if jx.Truthy(failure["status"]) {
+					reason = fmt.Sprintf("HTTP %v %s", failure["status"], reason)
 				}
-				logFn.log("info", fmt.Sprintf("    Team '%s': %d members", rname, len(teamMembers)))
+				logFn.log("error", fmt.Sprintf("    %s '%s' members unavailable: %s", rtype, rname, strings.TrimSpace(reason)))
+			} else {
+				logFn.log("info", fmt.Sprintf("    %s '%s': %d members", rtype, rname, len(found)))
 			}
 		}
 	}
@@ -834,7 +842,7 @@ func (dc *DataCollector) syncCostCenters(ctx context.Context, enterprises []jx.M
 		total := 0
 		unique := jx.StrSet{}
 		for _, cc := range raw {
-			members := dc.expandCostCenterMembers(ctx, cc, api, logFn)
+			members := dc.expandCostCenterMembers(ctx, cc, api, slug, logFn)
 			expanded = append(expanded, jx.Merge(cc, jx.M{"members": members, "member_count": len(members)}))
 			total += len(members)
 			for _, m := range jx.Maps(members) {

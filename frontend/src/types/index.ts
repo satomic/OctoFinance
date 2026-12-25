@@ -281,6 +281,9 @@ export interface CsvUploadResult {
   stored_rows?: number;
   file_saved?: string;
   error?: string;
+  /** Known refusals ("unreadable_date") and the offending value. */
+  code?: string;
+  value?: string;
   status_code?: number;
 }
 
@@ -483,6 +486,8 @@ export interface OrgOwnerDashboardData {
   ai_usage: OwnerDashboardData["ai_usage"];
   usage: OwnerDashboardData["usage"];
   org_budgets: OwnerOrgBudget[];
+  /** An administrator allows changing the org budget itself, and it can be changed right now. */
+  can_edit_org_budget: boolean;
   member_budget_limit: MemberBudgetLimitMode;
   budget_status: "live" | "unavailable";
   budget_checked_at: string | null;
@@ -498,6 +503,7 @@ export interface OrgOwnerAdminEntry {
   owners: { login: string; avatar_url?: string }[];
   member_count: number;
   enabled: boolean;
+  org_budget_editable: boolean;
   updated_by: string | null;
   updated_at: string | null;
   org_budgets: OwnerOrgBudget[];

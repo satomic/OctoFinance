@@ -62,11 +62,11 @@ export function OrgOwnersDashboard({ refreshKey }: Props) {
     return result;
   };
 
-  const toggleOrg = async (entry: OrgOwnerAdminEntry, enabled: boolean) => {
+  const toggleOrg = async (entry: OrgOwnerAdminEntry, url: string, enabled: boolean) => {
     setPending(entry.org);
     setError("");
     try {
-      const updated: OrgOwnerAdminEntry = await put("/api/data/org-owner-setting", { org: entry.org, enabled });
+      const updated: OrgOwnerAdminEntry = await put(url, { org: entry.org, enabled });
       setOrgs((previous) => previous?.map((item) => item.org === entry.org ? updated : item) ?? null);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
@@ -114,7 +114,7 @@ export function OrgOwnersDashboard({ refreshKey }: Props) {
       <OwnerSection title={t("orgOwnerAdmin.title")}>
         {orgs === null ? <div className="dashboard-empty">{error ? "" : t("loading")}</div>
           : !orgs.length ? <div className="dashboard-empty">{t("orgOwnerAdmin.noOrgs")}</div>
-          : <div className="cc-table-wrap"><table className="cc-table">
+          : <div className="cc-table-wrap"><table className="cc-table org-owner-table">
             <thead><tr>
               <th className="cc-th">{t("orgOwnerAdmin.colOrg")}</th>
               <th className="cc-th">{t("orgOwnerAdmin.colEnterprise")}</th>
@@ -122,6 +122,7 @@ export function OrgOwnersDashboard({ refreshKey }: Props) {
               <th className="cc-th cc-th-num">{t("ccDash.colMembers")}</th>
               <th className="cc-th cc-th-num">{t("orgOwner.orgBudget")} (USD)</th>
               <th className="cc-th">{t("orgOwnerAdmin.colAccess")}</th>
+              <th className="cc-th">{t("orgOwnerAdmin.colOrgBudgetAccess")}</th>
             </tr></thead>
             <tbody>{orgs.map((entry) => {
               const reason = blockReason(entry);
@@ -145,7 +146,7 @@ export function OrgOwnersDashboard({ refreshKey }: Props) {
                         aria-label={`${t("orgOwnerAdmin.colAccess")}: ${entry.org}`}
                         checked={entry.enabled}
                         disabled={pending !== null || (!entry.enabled && !!reason)}
-                        onChange={(event) => toggleOrg(entry, event.target.checked)}
+                        onChange={(event) => toggleOrg(entry, "/api/data/org-owner-setting", event.target.checked)}
                       />
                       <span className="toggle-slider" />
                     </span>
@@ -154,9 +155,26 @@ export function OrgOwnersDashboard({ refreshKey }: Props) {
                   {reason && <div className="cc-user-muted">{reason}</div>}
                   {entry.updated_by && <div className="cc-user-muted" title={entry.updated_at ? new Date(entry.updated_at).toLocaleString() : undefined}>{t("orgOwnerAdmin.changedBy")}: {entry.updated_by}</div>}
                 </td>
+                <td className="cc-td">
+                  <label className="cc-owner-toggle">
+                    <span className="toggle-switch">
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        aria-label={`${t("orgOwnerAdmin.colOrgBudgetAccess")}: ${entry.org}`}
+                        checked={entry.org_budget_editable}
+                        disabled={pending !== null || (!entry.org_budget_editable && !!reason)}
+                        onChange={(event) => toggleOrg(entry, "/api/data/org-owner-org-budget", event.target.checked)}
+                      />
+                      <span className="toggle-slider" />
+                    </span>
+                    <span>{t(entry.org_budget_editable ? "ccOwner.enabled" : "ccOwner.disabled")}</span>
+                  </label>
+                </td>
               </tr>;
             })}</tbody>
           </table></div>}
+        {!!orgs?.length && <p className="cc-owner-setting-description org-budget-access-hint">{t("orgOwnerAdmin.orgBudgetAccessHint")}</p>}
       </OwnerSection>
       <BudgetManagers refreshKey={refreshKey + reload} />
     </div>

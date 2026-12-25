@@ -548,13 +548,14 @@ class DataCollector:
         return summary
 
     async def _expand_cost_center_members(
-        self, cost_center: dict, api, log_fn: LogFn = None
+        self, cost_center: dict, api, enterprise: str, log_fn: LogFn = None
     ) -> list[dict]:
         """Expand cost center resources into a flat member list.
 
         - Resource type "User"  → added directly.
         - Resource type "Org"   → all org members fetched and added.
-        - Resource type "Team"  → expects "name" as "org/team-slug"; members fetched.
+        - Resource type "Team"  → "org/team-slug" for an organization team, otherwise the
+          slug of an enterprise team ("ent:team"); members fetched.
         """
         members: list[dict] = []
         seen_logins: set[str] = set()
@@ -579,36 +580,23 @@ class DataCollector:
             if rtype == "User":
                 _add_member({"login": rname}, "User", rname)
 
-            elif rtype == "Org":
-                try:
-                    org_members = await api.get_org_members(rname)
-                    for m in org_members:
-                        _add_member(m, "Org", rname)
-                    if log_fn:
-                        log_fn("info", f"    Org '{rname}': {len(org_members)} members")
-                except Exception as e:
-                    if log_fn:
-                        log_fn("error", f"    Org '{rname}' members error: {e}")
-
-            elif rtype == "Team":
-                # "name" may be "org/team-slug" or just "team-slug"
-                parts = rname.split("/", 1)
-                if len(parts) == 2:
-                    org_name, team_slug = parts
+            elif rtype in ("Org", "Team"):
+                api.consume_failure()
+                org_name, slash, team_slug = rname.partition("/")
+                if rtype == "Org":
+                    found = await api.get_org_members(rname)
+                elif slash:
+                    found = await api.get_team_members(org_name, team_slug)
                 else:
-                    # Fallback: try deriving org from the enterprise cost center context
-                    team_slug = parts[0]
-                    org_name = ""
-                if org_name:
-                    try:
-                        team_members = await api.get_team_members(org_name, team_slug)
-                        for m in team_members:
-                            _add_member(m, "Team", rname)
-                        if log_fn:
-                            log_fn("info", f"    Team '{rname}': {len(team_members)} members")
-                    except Exception as e:
-                        if log_fn:
-                            log_fn("error", f"    Team '{rname}' members error: {e}")
+                    found = await api.get_enterprise_team_members(enterprise, rname)
+                for m in found:
+                    _add_member(m, rtype, rname)
+                failure = api.consume_failure()
+                if log_fn and failure:
+                    reason = f"HTTP {failure['status']} {failure['detail']}" if failure.get("status") else failure["detail"]
+                    log_fn("error", f"    {rtype} '{rname}' members unavailable: {reason.strip()}")
+                elif log_fn:
+                    log_fn("info", f"    {rtype} '{rname}': {len(found)} members")
 
         return members
 
@@ -891,7 +879,7 @@ class DataCollector:
                 expanded = []
                 total_members = 0
                 for cc in raw_cost_centers:
-                    members = await self._expand_cost_center_members(cc, api, log_fn=log_fn)
+                    members = await self._expand_cost_center_members(cc, api, slug, log_fn=log_fn)
                     expanded.append({
                         **cc,
                         "members": members,

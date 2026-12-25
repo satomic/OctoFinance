@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { useI18n } from "../contexts/I18nContext";
+import { AiCreditsDownload } from "./AiCreditsDownload";
+import { OrgBudgetDialog } from "./OrgBudgetDialog";
 import { OwnerBudgetEditor, OwnerSection, OwnerUsageSections } from "./OwnerShared";
 import { useOwnerFormatters } from "../hooks/useOwnerFormatters";
 import { useBudgetLimitText } from "../hooks/useBudgetLimitText";
@@ -19,6 +21,8 @@ const BUDGET_MESSAGES = {
   budget_write_failed: "ccOwner.budgetWriteFailed",
   org_owner_only: "orgOwner.ownerOnly",
   org_member_only: "orgOwner.memberOnly",
+  org_budget_ambiguous: "orgOwner.orgBudgetAmbiguous",
+  org_budget_admin_only: "orgOwner.orgBudgetAdminOnly",
   membership_unverified: "orgOwner.membershipUnverified",
   pool_unverified: "budgetLimit.poolUnverified",
 } as const;
@@ -41,6 +45,8 @@ export function OwnerOrgDashboard({ org, period, isAccount }: Props) {
   const requestKey = JSON.stringify([org.org, period, scope, refresh]);
   const [loadedKey, setLoadedKey] = useState("");
   const loading = loadedKey !== requestKey;
+  const [editingOrgBudget, setEditingOrgBudget] = useState(false);
+  const [orgBudgetSaved, setOrgBudgetSaved] = useState(false);
   const [tab, setTab] = useState<"usage" | "settings">("usage");
 
   useEffect(() => {
@@ -79,6 +85,22 @@ export function OwnerOrgDashboard({ org, period, isAccount }: Props) {
       : t(response.status === 403 ? "orgOwner.accessDenied" : "ccOwner.budgetWriteFailed");
   };
 
+  const saveOrgBudget = async (amount: number) => {
+    const response = await fetch("/api/me/owned-org/org-budget", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ org: org.org, amount }),
+    }).catch(() => null);
+    if (response?.ok) {
+      setEditingOrgBudget(false);
+      setOrgBudgetSaved(true);
+      setRefresh((value) => value + 1);
+      return null;
+    }
+    const code = (await response?.json().catch(() => ({})))?.detail?.code as string | undefined;
+    return t(code && code in BUDGET_MESSAGES ? BUDGET_MESSAGES[code as keyof typeof BUDGET_MESSAGES] : "ccOwner.budgetWriteFailed");
+  };
+
   if (!data) return (
     <div className="dashboard-empty">
       {loading ? t("loading") : <><p role="alert">{error}</p><button className="btn btn-small" onClick={() => setRefresh((value) => value + 1)}>{t("ccOwner.refresh")}</button></>}
@@ -87,12 +109,14 @@ export function OwnerOrgDashboard({ org, period, isAccount }: Props) {
 
   const reason = data.budget_read_only_reason;
   const orgBudget = data.org_budgets[0];
+  const downloadUrl = `/api/me/owned-org/ai-credits.csv?${new URLSearchParams({ org: org.org, period, scope })}`;
 
   return (
     <div className="csv-dashboard cc-owner-dashboard">
       <div className="csv-filters cc-owner-toolbar">
         <div className="cc-owner-heading"><h2>{data.org}</h2><span className="cc-user-muted">{data.enterprise} · {t(isAccount ? "budgetManager.role" : "orgOwner.owner")}</span></div>
         <div className="cc-owner-toolbar-actions">
+          <AiCreditsDownload key={downloadUrl} url={downloadUrl} hasData={data.ai_usage.has_data} />
           <div className="view-toggle">
             <button className={`btn btn-small btn-toggle ${tab === "usage" ? "btn-toggle-active" : ""}`} onClick={() => setTab("usage")}>{t("orgOwner.usage")}</button>
             <button className={`btn btn-small btn-toggle ${tab === "settings" ? "btn-toggle-active" : ""}`} onClick={() => setTab("settings")}>{t("settings.title")}</button>
@@ -114,11 +138,16 @@ export function OwnerOrgDashboard({ org, period, isAccount }: Props) {
           {orgBudget.consumed_amount != null && orgBudget.amount > 0 && <div className="me-quota-bar" role="progressbar" aria-label={t("budgetsDash.colConsumed")} aria-valuemin={0} aria-valuemax={orgBudget.amount} aria-valuenow={Math.min(orgBudget.amount, Math.max(0, orgBudget.consumed_amount))} aria-valuetext={`${money(orgBudget.consumed_amount)} / ${money(orgBudget.amount)}`}>
             <div className="me-quota-fill" style={{ width: `${Math.min(100, Math.max(0, orgBudget.consumed_amount / orgBudget.amount * 100))}%`, background: orgBudget.consumed_amount >= orgBudget.amount ? "var(--warning, #d29922)" : "var(--accent)" }} />
           </div>}
+          {data.can_edit_org_budget && <div className="org-budget-actions">
+            <button className="btn btn-small" disabled={loading} onClick={() => { setOrgBudgetSaved(false); setEditingOrgBudget(true); }}>{t("orgOwner.editOrgBudget")}</button>
+            {orgBudgetSaved && <span className="budget-req-success" role="status">{t("orgOwner.orgBudgetSaved")}</span>}
+          </div>}
           {data.org_budgets.length > 1 && <p className="cc-user-muted">{t("orgOwner.multipleOrgBudgets")}</p>}
         </> : <p className="cc-owner-budget-notice" role="status">{t("orgOwner.orgBudgetMissing")}</p>}
         <p className="cc-owner-setting-description">{t(LIMIT_MESSAGES[data.member_budget_limit])}</p>
         {data.budget_status !== "live" && <p className="settings-error" role="status">{t("ccOwner.budgetsUnavailable")}</p>}
       </OwnerSection>
+      {editingOrgBudget && orgBudget && <OrgBudgetDialog org={data.org} budget={orgBudget} onClose={() => setEditingOrgBudget(false)} onSave={saveOrgBudget} />}
       {tab === "usage" ? (
         <>
           <div className="csv-filters cc-owner-toolbar">
@@ -134,7 +163,7 @@ export function OwnerOrgDashboard({ org, period, isAccount }: Props) {
             </div>
             <span className="cc-owner-setting-description">{t(scope === "billed" ? "orgOwner.scopeBilledHint" : "orgOwner.scopeMembersHint")}</span>
           </div>
-          <OwnerUsageSections aiUsage={data.ai_usage} usage={data.usage} memberCount={data.member_count} avatars={avatars} noUsageText={t("orgOwner.noUsage")} downloadUrl={`/api/me/owned-org/ai-credits.csv?${new URLSearchParams({ org: org.org, period, scope })}`} />
+          <OwnerUsageSections aiUsage={data.ai_usage} usage={data.usage} memberCount={data.member_count} avatars={avatars} noUsageText={t("orgOwner.noUsage")} />
         </>
       ) : (
         <>

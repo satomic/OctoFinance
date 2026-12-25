@@ -1,10 +1,10 @@
 # OctoFinance Complete User Guide
 
-Applies to **v2.4.0**. [简体中文](USER_GUIDE_CN.md)
+Applies to **v2.4.1**. [简体中文](USER_GUIDE_CN.md)
 
 OctoFinance brings GitHub Copilot seats, adoption, AI credits, billing and budgets into one workspace, with an AI assistant for analysis and operational tasks. This guide is organized around the three user roles.
 
-All screenshots use the **English interface and light theme**. Both language editions reuse the same images. A few older screenshots still show an earlier release, so tab counts and control positions may differ slightly from v2.4.0. Screenshots of role views and of tables that would otherwise contain real accounts use illustrative logins such as `alex-demo`; they are not actual users, budgets or grants.
+All screenshots use the **English interface and light theme**. Both language editions reuse the same images. A few older screenshots still show an earlier release, so tab counts and control positions may differ slightly from v2.4.1. Screenshots of role views and of tables that would otherwise contain real accounts use illustrative logins such as `alex-demo`; they are not actual users, budgets or grants.
 
 **Contents**
 
@@ -435,7 +435,7 @@ Input, Output & Cache provides four totals and trends, with model and member det
 
 Only authorized center data is accessible. A billing-scope ambiguity warning means some records cannot be attributed reliably. Ask an administrator to reconcile scope instead of treating the displayed result as a complete bill.
 
-**Download AI credits CSV** saves the rows behind the view (one per user, day and model, in GitHub's report format) for the selected period. It contains only the authorized center.
+**Download AI credits CSV** (top right) saves the rows behind the view (one per user, day and model, in GitHub's report format) for the selected period. It contains only the authorized center.
 
 ### 2.4 Member Individual Budgets
 
@@ -486,17 +486,21 @@ Owners (`admin` role) of each GitHub organization are read on every **Sync Data*
    - **Individual budgets cannot exceed the organization budget** (default): applies to organization owners only.
    - **Organization budget + cost center credit pool**: applies to organization owners and cost center owners. GitHub counts included credits against an individual budget, while an organization budget only covers paid usage after them, so the limit adds the credit pool of the member's cost center at $0.01 per credit. Example: a $2,000 organization budget and an 11,700-credit pool allow up to $2,117 for that member. The pool is shared by the whole cost center and only counts while its AI Credit Cap is on; otherwise the organization budget alone is the limit. In a cost center owner's view the organization budget is the one of the organization that grants the member's Copilot seat; when there is none, the pool alone is the limit.
 
-![Org Owners tab with the budget limit options and per-organization access](../images/budget_limit_admin_en.png)
+![Org Owners tab with the budget limit options and per-organization access](../images/org_budget_access_en.png)
 
 The org owner then selects `Organization owner: <org> (<enterprise>)` in the same role selector used for cost centers. The view shows the organization budget, an **Organization usage** tab with a scope switch (**Billed to this org**, matching the bill and the org budget, or **All usage by members**, whichever org is billed), and a **Settings** tab with member individual budgets. The **Maximum** column shows each member's limit. Saving re-checks the owner role, the member's org membership, the organization budget and, when it counts, the cost center credit pool on GitHub. A member's individual budget is shared across the enterprise, so another owner or an administrator may change it later; the latest save applies.
 
-In **Organization usage**, **Download AI credits CSV** saves one row per user, day and model for the selected period and scope. With **All usage by members** it also contains rows billed to other organizations, without their repository names. The data comes from the report the administrator fetched for the whole enterprise.
+**Download AI credits CSV** at the top right saves one row per user, day and model for the selected period and scope. With **All usage by members** it also contains rows billed to other organizations, without their repository names. The data comes from the report the administrator fetched for the whole enterprise.
 
-![Organization owner usage with the Download AI credits CSV button](../images/owner_ai_credits_download_en.png)
+![Organization owner usage with the Download AI credits CSV button](../images/owner_download_toolbar_en.png)
 
 ![Organization owner view: organization budget and all usage by members](../images/org_owner_usage_en.png)
 
 ![Member budget confirmation with the organization budget limit](../images/budget_limit_editor_en.png)
+
+An administrator can also turn on **May change the org budget** per organization (off by default). Owners and budget managers with *Can edit* access then see **Edit organization budget** and can change its amount. As this budget can be the limit for member budgets, it lets them raise that limit too.
+
+![Edit organization budget dialog](../images/org_budget_edit_en.png)
 
 ### 2.7 Budget Managers without a GitHub Account
 
@@ -504,7 +508,7 @@ An assistant or finance colleague can manage budgets without a GitHub account. T
 
 ![Budget manager accounts in the Org Owners tab](../images/budget_manager_accounts_en.png)
 
-The person signs in with username and password and sees only the assigned scopes, in the same views as owners. The rules in 2.4 and 2.6 apply unchanged; the organization budget itself stays with administrators. Changing assignments takes effect immediately; disabling, deleting or resetting the password signs the account out. The Audit Log shows the account as `local:<username>`.
+The person signs in with username and password and sees only the assigned scopes, in the same views as owners. The rules in 2.4 and 2.6 apply unchanged; the organization budget itself can only be changed if an administrator turns on **May change the org budget** for that organization. Changing assignments takes effect immediately; disabling, deleting or resetting the password signs the account out. The Audit Log shows the account as `local:<username>`.
 
 ![View of a budget manager without a GitHub account](../images/budget_manager_view_en.png)
 

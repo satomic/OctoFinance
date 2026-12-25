@@ -4,7 +4,6 @@ import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, ReferenceLine, Res
 import { useI18n } from "../contexts/I18nContext";
 import { SortTh } from "./SortTh";
 import { useSortableRows } from "../hooks/useSortableRows";
-import { AiCreditsDownload } from "./AiCreditsDownload";
 import { AiUsageMetricsPanel } from "./AiUsageMetricsPanel";
 import { AI_USAGE_METRICS } from "../utils/aiUsageMetrics";
 import { useOwnerFormatters } from "../hooks/useOwnerFormatters";
@@ -113,13 +112,12 @@ export function OwnerSection({ title, extra, children }: { title: string; extra?
 
 
 /** Billed usage KPIs, AI token metrics, model and member consumption for an owner's scope. */
-export function OwnerUsageSections({ aiUsage, usage, memberCount, avatars, noUsageText, downloadUrl }: {
+export function OwnerUsageSections({ aiUsage, usage, memberCount, avatars, noUsageText }: {
   aiUsage: OwnerDashboardData["ai_usage"];
   usage: OwnerDashboardData["usage"];
   memberCount: number;
   avatars: Map<string, string | undefined>;
   noUsageText: string;
-  downloadUrl: string;
 }) {
   const { t } = useI18n();
   const { money, number, metricValue } = useOwnerFormatters();
@@ -149,7 +147,6 @@ export function OwnerUsageSections({ aiUsage, usage, memberCount, avatars, noUsa
           <div className="stat-card cost"><div className="stat-value cost">{money(usage.kpi?.total_net)}</div><div className="stat-label">{t("ccOwner.billedCost")}</div></div>
           <div className="stat-card"><div className="stat-value">{memberCount}</div><div className="stat-label">{t("ccDash.colMembers")}</div></div>
         </div>
-        <AiCreditsDownload key={downloadUrl} url={downloadUrl} hasData={aiUsage.has_data} />
         {!aiUsage.has_data && !usage.has_data && <div className="dashboard-empty">{noUsageText}</div>}
         {!!aiUsage.daily_trend?.length && <div className="cc-owner-chart">
           <ResponsiveContainer width="100%" height="100%">
