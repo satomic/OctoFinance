@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from backend.app.services import cost_center_owners as owners
+from backend.app.services import org_owners
 from backend.app.routers import cost_center_owner as routes
 from backend.app.services.github_api import GitHubAPI
 
@@ -16,6 +17,7 @@ class CostCenterOwnersTests(unittest.TestCase):
     def setUp(self):
         directory = self.enterContext(tempfile.TemporaryDirectory())
         self.enterContext(patch.object(owners, "OWNERS_FILE", Path(directory) / "owners.json"))
+        self.enterContext(patch.object(org_owners, "SETTINGS_FILE", Path(directory) / "org_owner_settings.json"))
         self.centers = [
             {"id": "one", "name": "One", "members": [{"login": "Alice"}]},
             {"id": "two", "name": "Two", "members": [{"login": "alice"}]},
@@ -289,6 +291,34 @@ class OwnerAPITests(CostCenterOwnersTests):
         ]
         scoped, _ = routes.scoped_records(records, "enterprise", self.centers[0], "2026-09-01", "2026-09-30")
         self.assertEqual(len(scoped), 1)
+
+    def test_view_follows_a_date_range(self):
+        owners.set_owner("enterprise", "one", "alice", True, "admin")
+        self.records[:] = [{**self.records[0], "date": day} for day in ("2026-08-31", "2026-09-01", "2026-09-30")]
+        data = self.client.get(self.url + "&date_from=2026-09-01&date_to=2026-09-30").json()
+        self.assertEqual(len(data["ai_usage"]["daily_trend"]), 2)
+        self.assertEqual(self.client.get(self.url + "&date_from=2026-13-01").status_code, 422)
+
+    def test_download_merges_the_selected_centers_into_one_file(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        source = Path(directory) / "ai_usage_latest.csv"
+        source.write_text("date,username,cost_center_name\r\n", encoding="utf-8")
+        self.records[:] = [
+            {"date": "2026-08-31", "username": "alice", "cost_center_name": "One"},
+            {"date": "2026-09-01", "username": "alice", "cost_center_name": "One"},
+            {"date": "2026-09-02", "username": "bob", "cost_center_name": "Two"},
+            {"date": "2026-09-03", "username": "carol", "cost_center_name": "Three"},
+        ]
+        one, two = ("&enterprise=enterprise&cost_center_id=" + center for center in ("one", "two"))
+        url = "/api/me/owned-cost-center/ai-credits.csv?date_from=2026-09-01&date_to=2026-09-30" + one + two + one
+        owners.set_owner("enterprise", "one", "alice", True, "admin")
+        self.assertEqual(self.client.get(url).status_code, 403)
+        owners.set_owner("enterprise", "two", "alice", True, "admin")
+        with patch("backend.app.services.csv_store.latest_csv_path", return_value=source):
+            merged = self.client.get(url)
+        self.assertEqual(merged.content.decode("utf-8-sig").splitlines()[1:], ["2026-09-01,alice,One", "2026-09-02,bob,Two"])
+        self.assertIn("ai-credits_2-cost-centers_2026-09-01_2026-09-02.csv", merged.headers["content-disposition"])
+        self.assertEqual(self.client.get(url + "&cost_center_id=two").status_code, 422)
 
     def test_unsupported_cap_never_calls_github_write(self):
         owners.set_owner("enterprise", "one", "alice", True, "admin")

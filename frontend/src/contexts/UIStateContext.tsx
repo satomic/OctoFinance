@@ -1,10 +1,13 @@
 import { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from "react";
+import type { DateRange } from "../utils/period";
 
 const STORAGE_KEY = "octofinance-ui-state";
 
 export interface UIState {
   currentView: "chat" | "dashboard";
   periodMode: "all" | "current_month";
+  /** Month or dates picked in the personal portal; overrides periodMode there. */
+  portalRange: DateRange | null;
   dashboardTab: "metrics" | "routing" | "ai" | "usage" | "costcenter" | "unassigned" | "budgets" | "requests" | "entteams" | "orgowners" | "auditlog";
   consoleOpen: boolean;
   sidebarWidth: number;
@@ -49,6 +52,7 @@ export interface UIState {
 const DEFAULTS: UIState = {
   currentView: "chat",
   periodMode: "all",
+  portalRange: null,
   dashboardTab: "metrics",
   consoleOpen: false,
   sidebarWidth: 320,

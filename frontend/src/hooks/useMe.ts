@@ -1,26 +1,33 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
+import type { PeriodQuery } from "../utils/period";
 import type { BudgetAuditEntry, BudgetRequestsData, MyCostCentersData, MyDashboardData } from "../types";
+
+const ALL_TIME: PeriodQuery = { period: "all" };
 
 /** Personal dashboard data for the currently logged-in GitHub user. */
 export function useMyDashboard(
   refreshKey = 0,
-  period: "all" | "current_month" = "all",
+  period: PeriodQuery = ALL_TIME,
 ) {
   const [data, setData] = useState<MyDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
+  const latestRequest = useRef(0);
 
   const fetchData = useCallback(async (live = false) => {
+    // Live reads are slower: an earlier period may answer after the one selected last.
+    const request = ++latestRequest.current;
     setLoading(true);
     try {
-      const qp = new URLSearchParams({ period });
+      const qp = new URLSearchParams(period);
       // Current month is budget-critical, so always read it straight from GitHub
-      if (live || period === "current_month") qp.set("live", "true");
+      if (live || period.period === "current_month") qp.set("live", "true");
       const res = await fetch(`/api/me/dashboard?${qp}`);
-      setData(await res.json());
+      const result = await res.json();
+      if (request === latestRequest.current) setData(result);
     } catch {
-      setData(null);
+      if (request === latestRequest.current) setData(null);
     } finally {
-      setLoading(false);
+      if (request === latestRequest.current) setLoading(false);
     }
   }, [period]);
 

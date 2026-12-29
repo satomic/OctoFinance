@@ -1,6 +1,6 @@
 # OctoFinance Usage Guide
 
-> Applies to **v2.4.1**.
+> Applies to **v2.4.2**.
 
 For the complete role-based walkthrough with shared English light-theme screenshots, see the [English guide](USER_GUIDE_EN.md) or [中文指南](USER_GUIDE_CN.md).
 
@@ -150,9 +150,24 @@ Organization owners, cost center owners and budget managers can select **Downloa
 ![Organization owner usage with the Download AI credits CSV button](../images/owner_download_toolbar_en.png)
 
 - One row per user, day and model, with the same columns as GitHub's AI credit report. The file opens directly in Excel.
-- It follows the selected period (All Time / Current Month) and, for organization owners, the usage scope. With **All usage by members**, rows billed to other organizations are included, but their repository names are left out.
-- Access is checked again on every download. The button is disabled when there is no data, and in demo mode because the file contains real user names.
-- Do not import a downloaded file again with **Upload CSV**: it holds one organization or cost center only, and an import replaces whole days.
+- It follows the selected period (All Time / Current Month / [Custom](#choose-a-month-or-date-range)) and, for organization owners, the usage scope. With **All usage by members**, rows billed to other organizations are included, but their repository names are left out.
+- Users with more than one organization choose which ones to include after selecting the button, or tick **All organizations**. Everything is saved in one file. The `organization` column shows which organization each row is billed to, and usage that belongs to several of them (members in more than one organization) is listed once. Organizations without usage in the period add no rows.
+- Cost centers work the same way: users with more than one choose which to include, or tick **All cost centers**, also across enterprises. The `cost_center_name` column shows which cost center each row belongs to. Organizations and cost centers cannot be mixed in one file, because the same usage can belong to both.
+- Access to every chosen organization or cost center is checked again on every download. The button is disabled when there is no data, and in demo mode because the file contains real user names.
+- Do not import a downloaded file again with **Upload CSV**: it holds only some of the organizations or cost centers, and an import replaces whole days.
+
+![Choosing the organizations to combine in one AI credits CSV](../images/owner_multi_org_download_en.png)
+
+![Choosing the cost centers to combine in one AI credits CSV](../images/owner_multi_cost_center_download_en.png)
+
+### Choose a month or date range
+
+The personal portal, used by regular users, owners and budget managers, has a third option next to All Time and Current Month: **Custom**. Pick one of the last 24 months from the list, or enter a start and end date and select **Apply**. The usage figures, charts and the AI credits download follow the selection, and it stays selected when you switch to another organization or cost center.
+
+![Custom period with a month selected in the organization owner view](../images/owner_custom_period_en.png)
+
+- Budgets and the credit pool always show their current state, whichever period is selected.
+- Only collected data can be shown. A month without an imported report stays empty until an administrator fetches or uploads its CSV.
 
 ![Organization owner view with the organization budget and usage of all members](../images/org_owner_usage_en.png)
 

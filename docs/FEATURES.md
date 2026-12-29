@@ -1,6 +1,6 @@
 # OctoFinance — Feature Details & API Reference
 
-> Applies to **v2.4.1**.
+> Applies to **v2.4.2**.
 
 ## Copilot SDK Agentic AI (Core)
 
@@ -251,7 +251,8 @@ Scheduled syncs run unattended. Before this, a PAT that expired or lost a permis
 - Org owners pick the organization in the same role selector as cost center owners. The view shows the org budget, usage with a scope switch (**Billed to this org**, which matches the bill and the org budget, or **All usage by members**, whichever org is billed), and a member budget editor
 - Every budget save re-checks on GitHub that the user is still an active org owner, the target an active member, and the org budget still exists and the limit, including the live credit pool when it counts, is not exceeded. Budgets are enterprise-level individual budgets; when several owners or administrators change the same member, the latest save applies
 - **May change the org budget** (per organization, off by default) lets the organization's owners and its *Can edit* budget managers change the amount of the organization budget. Each change is audited with the old and new amount
-- **Download AI credits CSV** at the top of the organization owner and cost center owner views exports the rows behind the view (one per user, day and model, GitHub's report columns) for the selected period and scope. Rows billed to other organizations carry no repository name
+- **Download AI credits CSV** at the top of the organization owner and cost center owner views exports the rows behind the view (one per user, day and model, GitHub's report columns) for the selected period and scope. Users with several organizations, or several cost centers, can combine any or all of them in one file, each row listed once. Rows billed to organizations that are not in the file carry no repository name
+- **Custom period**: next to All Time / Current Month, the personal portal offers one of the last 24 months or any date range for the usage figures and the download. Budgets and credit pools always show their current state
 - **Budget manager accounts** (same tab) let people without a GitHub account use the owner views: per account **Can edit** or **View only**, assigned organizations and cost centers, one-time initial password, lockout after 5 failed sign-ins, immediate sign-out on disable, reset or delete
 - Settings live in `data/org_owner_settings.json`; snapshots in `data/org_owners/{org}_latest.json`
 
@@ -333,9 +334,9 @@ Scheduled syncs run unattended. Before this, a PAT that expired or lost a permis
 | `/api/me/budget` | GET | any user | Live budget snapshot + current-month AI cost |
 | `/api/me/cost-centers` | GET | any user | Selectable cost centers, flagged with current/inherited membership |
 | `/api/me/owned-orgs` | GET | any user | Organizations the user owns and an administrator enabled |
-| `/api/me/owned-org` | GET | org owner | Org budget, usage (`scope=billed\|members`, `period`) and member budgets |
-| `/api/me/owned-org/ai-credits.csv` | GET | org owner | Download the AI credit rows of the view (`scope=billed\|members`, `period`) |
-| `/api/me/owned-cost-center/ai-credits.csv` | GET | cost center owner | Download the AI credit rows of the view (`period`) |
+| `/api/me/owned-org` | GET | org owner | Org budget, usage (`scope=billed\|members`, `period`, `date_from`, `date_to`) and member budgets |
+| `/api/me/owned-org/ai-credits.csv` | GET | org owner | Download the AI credit rows of the view (`scope=billed\|members`, `period`, `date_from`, `date_to`). Repeat `org` to combine several organizations |
+| `/api/me/owned-cost-center/ai-credits.csv` | GET | cost center owner | Download the AI credit rows of the view (`period`, `date_from`, `date_to`). Repeat `enterprise` and `cost_center_id` in pairs to combine several cost centers |
 | `/api/me/owned-org/org-budget` | PUT | org owner, budget manager | Change the amount of the org budget, while an administrator allows it |
 | `/api/me/owned-org/user-budget` | PUT | org owner | Create or update a member's individual AI credits budget (re-verified live) |
 

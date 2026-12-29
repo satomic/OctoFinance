@@ -4,11 +4,15 @@ import { AiCreditsDownload } from "./AiCreditsDownload";
 import { OwnerBudgetEditor, OwnerSection, OwnerUsageSections } from "./OwnerShared";
 import { useOwnerFormatters } from "../hooks/useOwnerFormatters";
 import { useBudgetLimitText } from "../hooks/useBudgetLimitText";
+import { usePeriodLabel } from "../hooks/usePeriodLabel";
+import type { PeriodQuery } from "../utils/period";
 import type { OwnedCostCenter, OwnerDashboardData } from "../types";
 
 interface Props {
   center: OwnedCostCenter;
-  period: "all" | "current_month";
+  /** Every cost center of the user, offered for a merged download. */
+  centers: OwnedCostCenter[];
+  period: PeriodQuery;
   isAccount: boolean;
 }
 
@@ -24,10 +28,13 @@ const BUDGET_MESSAGES = {
   budget_write_failed: "ccOwner.budgetWriteFailed",
 } as const;
 
-export function OwnerCostCenterDashboard({ center, period, isAccount }: Props) {
+const centerKey = (center: OwnedCostCenter) => JSON.stringify([center.enterprise, center.id]);
+
+export function OwnerCostCenterDashboard({ center, centers, period, isAccount }: Props) {
   const { t } = useI18n();
   const { number } = useOwnerFormatters();
   const limitText = useBudgetLimitText();
+  const periodLabel = usePeriodLabel(period);
   const [data, setData] = useState<OwnerDashboardData | null>(null);
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
@@ -38,7 +45,7 @@ export function OwnerCostCenterDashboard({ center, period, isAccount }: Props) {
 
   useEffect(() => {
     const controller = new AbortController();
-    const params = new URLSearchParams({ enterprise: center.enterprise, cost_center_id: center.id, period });
+    const params = new URLSearchParams({ enterprise: center.enterprise, cost_center_id: center.id, ...period });
     fetch(`/api/me/owned-cost-center?${params}`, { signal: controller.signal })
       .then(async (response) => {
         const result = await response.json();
@@ -79,7 +86,10 @@ export function OwnerCostCenterDashboard({ center, period, isAccount }: Props) {
     </div>
   );
 
-  const downloadUrl = `/api/me/owned-cost-center/ai-credits.csv?${new URLSearchParams({ enterprise: center.enterprise, cost_center_id: center.id, period })}`;
+  const downloadUrl = (keys: string[]) => `/api/me/owned-cost-center/ai-credits.csv?${new URLSearchParams([
+    ...centers.filter((entry) => keys.includes(centerKey(entry))).flatMap((entry) => [["enterprise", entry.enterprise], ["cost_center_id", entry.id]]),
+    ...Object.entries(period),
+  ])}`;
   const pool = data.cost_center.ai_credit_pool_state;
   const consumed = pool?.current_amount;
   const allowance = pool?.target_amount;
@@ -91,7 +101,15 @@ export function OwnerCostCenterDashboard({ center, period, isAccount }: Props) {
       <div className="csv-filters cc-owner-toolbar">
         <div className="cc-owner-heading"><h2>{center.name}</h2><span className="cc-user-muted">{center.enterprise} · {t(isAccount ? "budgetManager.role" : "ccOwner.owner")}</span></div>
         <div className="cc-owner-toolbar-actions">
-          <AiCreditsDownload key={downloadUrl} url={downloadUrl} hasData={data.ai_usage.has_data} />
+          <AiCreditsDownload
+            key={requestKey}
+            kind="cost_center"
+            url={downloadUrl}
+            hasData={!loading && data.ai_usage.has_data}
+            scopes={centers.map((entry) => ({ key: centerKey(entry), label: entry.name, note: entry.enterprise }))}
+            current={centerKey(center)}
+            periodLabel={periodLabel}
+          />
           <div className="view-toggle">
             <button className={`btn btn-small btn-toggle ${tab === "usage" ? "btn-toggle-active" : ""}`} onClick={() => setTab("usage")}>{t("ccOwner.usage")}</button>
             <button className={`btn btn-small btn-toggle ${tab === "settings" ? "btn-toggle-active" : ""}`} onClick={() => setTab("settings")}>{t("settings.title")}</button>

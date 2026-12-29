@@ -128,6 +128,45 @@ class OrgOwnerAPITests(unittest.TestCase):
         self.user = {"login": "bob", "is_admin": False}
         self.assertEqual(self.client.get(url).status_code, 403)
 
+    def test_download_merges_the_selected_orgs_into_one_file(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        source = Path(directory) / "ai_usage_latest.csv"
+        source.write_text("date,username,organization,repository\r\n", encoding="utf-8")
+        self.snapshots["Beta"] = {
+            "org": "Beta", "enterprise": "ent",
+            "admins": [{"login": "alice"}], "members": [{"login": "bob"}, {"login": "carol"}],
+        }
+        self.records[:] = [
+            {"date": "2026-08-31", "username": "bob", "organization": "acme", "repository": "acme/old"},
+            {"date": "2026-09-01", "username": "bob", "organization": "acme", "repository": "acme/app"},
+            {"date": "2026-09-02", "username": "carol", "organization": "beta", "repository": "beta/app"},
+            {"date": "2026-09-03", "username": "bob", "organization": "other", "repository": "other/secret"},
+        ]
+        url = "/api/me/owned-org/ai-credits.csv?org=acme&org=Beta&org=ACME&date_from=2026-09-01&date_to=2026-09-30"
+        self.enable()
+        self.assertEqual(self.client.get(url).status_code, 403)
+        org_owners.set_org_enabled("Beta", True, "admin")
+        with patch("backend.app.services.csv_store.latest_csv_path", return_value=source):
+            billed = self.client.get(url)
+            members = self.client.get(url + "&scope=members")
+        rows = ["2026-09-01,bob,acme,acme/app", "2026-09-02,carol,beta,beta/app"]
+        self.assertEqual(billed.content.decode("utf-8-sig").splitlines()[1:], rows)
+        self.assertIn("ai-credits_2-organizations_2026-09-01_2026-09-02.csv", billed.headers["content-disposition"])
+        # bob belongs to both orgs; his usage must not be listed twice.
+        self.assertEqual(members.content.decode("utf-8-sig").splitlines()[1:], [*rows, "2026-09-03,bob,other,"])
+
+    def test_view_follows_a_date_range_and_refuses_invalid_dates(self):
+        self.enable()
+        self.records.append({"organization": "acme", "username": "bob", "date": "2026-10-01", "quantity": "5", "gross_amount": "1"})
+        url = "/api/me/owned-org?org=acme"
+        data = self.client.get(url + "&date_from=2026-10-01&date_to=2026-10-31").json()
+        self.assertEqual(data["ai_usage"]["kpi"]["total_requests"], 5)
+        self.assertEqual((data["period"]["start"], data["period"]["end"]), ("2026-10-01", "2026-10-31"))
+        for dates in ("date_from=2026-10-31&date_to=2026-10-01", "date_from=2026-02-30", "date_to=20261031"):
+            response = self.client.get(f"{url}&{dates}")
+            self.assertEqual(response.status_code, 422, dates)
+            self.assertEqual(response.json()["detail"]["code"], "invalid_date_range")
+
     def test_budget_write_creates_enterprise_user_budget(self):
         self.enable()
         response = self.client.put("/api/me/owned-org/user-budget", json=self.write)

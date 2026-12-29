@@ -1,6 +1,6 @@
 # OctoFinance — Architecture
 
-> Applies to **v2.4.1**.
+> Applies to **v2.4.2**.
 
 ## Backends
 
@@ -201,7 +201,7 @@ OctoFinance/
 │   │   │   ├── SourceCodeLink.tsx      # Source code / new-version button
 │   │   │   ├── ActionPanel.tsx         # Recommendation review
 │   │   │   ├── StatusBar.tsx           # Status, period toggle, language, sync
-│   │   │   ├── PeriodToggle.tsx        # All Time / Current Month
+│   │   │   ├── PeriodToggle.tsx        # All Time / Current Month / Custom (portal)
 │   │   │   ├── LanguageSelector.tsx    # 8-language dropdown
 │   │   │   ├── GithubSSOSettings.tsx   # OAuth App configuration
 │   │   │   ├── PATSettingsModal.tsx    # PAT + sync + SSO settings

@@ -9,8 +9,10 @@ import (
 	"encoding/json"
 	"maps"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/satomic/octofinance/backend-go/internal/jx"
 )
@@ -345,8 +347,8 @@ func ccoIsMember(center jx.M, login string) bool {
 	return false
 }
 
-// ccoScopedRecords returns the shared CSV rows, callers must not modify them.
-func ccoScopedRecords(records []CSVRecord, enterprise string, center jx.M, start, end string) ([]CSVRecord, bool) {
+// ccoAmbiguousName reports whether several enterprises have a cost center of this name.
+func ccoAmbiguousName(center jx.M) bool {
 	centerName, nameIsStr := center["name"].(string)
 	matching := 0
 	for _, snapAny := range Collector.LoadAllLatest("cost_centers") {
@@ -357,37 +359,62 @@ func ccoScopedRecords(records []CSVRecord, enterprise string, center jx.M, start
 			}
 		}
 	}
-	ambiguous := matching > 1
-	centerID := shareIDStr(center["id"])
+	return matching > 1
+}
+
+func ccoInScope(r CSVRecord, enterprise string, center jx.M, ambiguous bool, start, end string) bool {
+	recEnt := r["enterprise"]
+	if recEnt == "" {
+		recEnt = r["enterprise_slug"]
+	}
+	if recEnt != "" && strings.ToLower(recEnt) != strings.ToLower(enterprise) {
+		return false
+	}
+	if recEnt == "" && ambiguous {
+		return false
+	}
+	if id := r["cost_center_id"]; id != "" {
+		if id != shareIDStr(center["id"]) {
+			return false
+		}
+	} else {
+		centerName, nameIsStr := center["name"].(string)
+		name, has := r["cost_center_name"]
+		if !(has && nameIsStr && name == centerName) {
+			return false
+		}
+	}
+	day := r["date"]
+	return !((start != "" && day < start) || (end != "" && day > end))
+}
+
+// ccoScopedRecords returns the shared CSV rows, callers must not modify them.
+func ccoScopedRecords(records []CSVRecord, enterprise string, center jx.M, start, end string) ([]CSVRecord, bool) {
+	ambiguous := ccoAmbiguousName(center)
 	result := []CSVRecord{}
 	for _, r := range records {
-		recEnt := r["enterprise"]
-		if recEnt == "" {
-			recEnt = r["enterprise_slug"]
+		if ccoInScope(r, enterprise, center, ambiguous, start, end) {
+			result = append(result, r)
 		}
-		if recEnt != "" && strings.ToLower(recEnt) != strings.ToLower(enterprise) {
-			continue
-		}
-		if recEnt == "" && ambiguous {
-			continue
-		}
-		if id := r["cost_center_id"]; id != "" {
-			if id != centerID {
-				continue
-			}
-		} else {
-			name, has := r["cost_center_name"]
-			if !(has && nameIsStr && name == centerName) {
-				continue
-			}
-		}
-		day := r["date"]
-		if (start != "" && day < start) || (end != "" && day > end) {
-			continue
-		}
-		result = append(result, r)
 	}
 	return result, ambiguous
+}
+
+// ownerPeriod reads the period of an owner view, refusing dates that would silently match nothing.
+func ownerPeriod(c *Ctx) (mode, start, end string, herr *ccoHTTPError) {
+	mode, start, end = ResolvePeriod(c.Query("period", "all"), c.Query("date_from"), c.Query("date_to"))
+	valid := start == "" || end == "" || start <= end
+	for _, day := range []string{start, end} {
+		if day != "" {
+			if _, err := time.Parse(time.DateOnly, day); err != nil {
+				valid = false
+			}
+		}
+	}
+	if !valid {
+		return "", "", "", ccoCode(422, "invalid_date_range")
+	}
+	return mode, start, end, nil
 }
 
 // lowercaseLogins copies the rows: GitHub reports a login in varying case and
@@ -549,13 +576,16 @@ func ccoOwnerDashboard(c *Ctx) any {
 	q := &ccoQuery{c: c}
 	enterprise := q.required("enterprise")
 	costCenterID := q.required("cost_center_id")
-	period := c.Query("period", "all")
 	live := q.boolean("live", true)
 	if r := q.result(); r != nil {
 		return r
 	}
 	ctx := c.R.Context()
 	if _, herr := ccoRequireOwner(c, enterprise, costCenterID); herr != nil {
+		return herr.resp()
+	}
+	mode, start, end, herr := ownerPeriod(c)
+	if herr != nil {
 		return herr.resp()
 	}
 	cached, herr := ccoGetCenter(enterprise, costCenterID)
@@ -585,7 +615,6 @@ func ccoOwnerDashboard(c *Ctx) any {
 			creditError = herr.detail
 		}
 	}
-	mode, start, end := ResolvePeriod(period, "", "")
 	aiRecords, ambiguous := ccoScopedRecords(LoadAllCSVRecords(CSVTypeAI), enterprise, center, start, end)
 	usageRecords, usageAmbiguous := ccoScopedRecords(LoadAllCSVRecords(CSVTypeUsage), enterprise, center, start, end)
 	budgetStatus := "live"
@@ -656,26 +685,61 @@ func ccoOwnerDashboard(c *Ctx) any {
 }
 
 // ccoDownloadAICredits serves the AI credit rows behind the cost center owner view, in GitHub's report format.
+// "enterprise" and "cost_center_id" may be repeated in pairs: the rows of all these centers are
+// merged into one file, each row once.
 func ccoDownloadAICredits(c *Ctx) any {
 	q := &ccoQuery{c: c}
-	enterprise := q.required("enterprise")
-	costCenterID := q.required("cost_center_id")
+	q.required("enterprise")
+	q.required("cost_center_id")
 	if r := q.result(); r != nil {
 		return r
 	}
-	if _, herr := ccoRequireOwner(c, enterprise, costCenterID); herr != nil {
-		return herr.resp()
+	enterprises, ids := c.R.URL.Query()["enterprise"], c.R.URL.Query()["cost_center_id"]
+	if len(enterprises) != len(ids) {
+		return ccoCode(422, "invalid_cost_centers").resp()
 	}
-	center, herr := ccoGetCenter(enterprise, costCenterID)
+	type centerScope struct {
+		enterprise, id string
+		center         jx.M
+		ambiguous      bool
+	}
+	scopes := []centerScope{}
+	for i, enterprise := range enterprises {
+		if slices.ContainsFunc(scopes, func(s centerScope) bool { return s.enterprise == enterprise && s.id == ids[i] }) {
+			continue
+		}
+		if _, herr := ccoRequireOwner(c, enterprise, ids[i]); herr != nil {
+			return herr.resp()
+		}
+		scopes = append(scopes, centerScope{enterprise: enterprise, id: ids[i]})
+	}
+	for i := range scopes {
+		center, herr := ccoGetCenter(scopes[i].enterprise, scopes[i].id)
+		if herr != nil {
+			return herr.resp()
+		}
+		scopes[i].center, scopes[i].ambiguous = center, ccoAmbiguousName(center)
+	}
+	_, start, end, herr := ownerPeriod(c)
 	if herr != nil {
 		return herr.resp()
 	}
-	_, start, end := ResolvePeriod(c.Query("period", "all"), "", "")
-	records, _ := ccoScopedRecords(LoadAllCSVRecords(CSVTypeAI), enterprise, center, start, end)
+	records := []CSVRecord{}
+	for _, r := range LoadAllCSVRecords(CSVTypeAI) {
+		if slices.ContainsFunc(scopes, func(s centerScope) bool {
+			return ccoInScope(r, s.enterprise, s.center, s.ambiguous, start, end)
+		}) {
+			records = append(records, r)
+		}
+	}
 	if len(records) == 0 {
 		return ccoCode(404, "no_usage_data").resp()
 	}
-	SendCSVExport(c.W, []string{"ai-credits", jx.Str(center["name"])}, CSVColumns(CSVTypeAI), records)
+	source := jx.Str(scopes[0].center["name"])
+	if len(scopes) > 1 {
+		source = strconv.Itoa(len(scopes)) + "-cost-centers"
+	}
+	SendCSVExport(c.W, []string{"ai-credits", source}, CSVColumns(CSVTypeAI), records)
 	return nil
 }
 

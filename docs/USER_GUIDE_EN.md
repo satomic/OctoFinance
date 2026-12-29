@@ -1,10 +1,10 @@
 # OctoFinance Complete User Guide
 
-Applies to **v2.4.1**. [简体中文](USER_GUIDE_CN.md)
+Applies to **v2.4.2**. [简体中文](USER_GUIDE_CN.md)
 
 OctoFinance brings GitHub Copilot seats, adoption, AI credits, billing and budgets into one workspace, with an AI assistant for analysis and operational tasks. This guide is organized around the three user roles.
 
-All screenshots use the **English interface and light theme**. Both language editions reuse the same images. A few older screenshots still show an earlier release, so tab counts and control positions may differ slightly from v2.4.1. Screenshots of role views and of tables that would otherwise contain real accounts use illustrative logins such as `alex-demo`; they are not actual users, budgets or grants.
+All screenshots use the **English interface and light theme**. Both language editions reuse the same images. A few older screenshots still show an earlier release, so tab counts and control positions may differ slightly from v2.4.2. Screenshots of role views and of tables that would otherwise contain real accounts use illustrative logins such as `alex-demo`; they are not actual users, budgets or grants.
 
 **Contents**
 
@@ -435,7 +435,11 @@ Input, Output & Cache provides four totals and trends, with model and member det
 
 Only authorized center data is accessible. A billing-scope ambiguity warning means some records cannot be attributed reliably. Ask an administrator to reconcile scope instead of treating the displayed result as a complete bill.
 
-**Download AI credits CSV** (top right) saves the rows behind the view (one per user, day and model, in GitHub's report format) for the selected period. It contains only the authorized center.
+**Download AI credits CSV** (top right) saves the rows behind the view (one per user, day and model, in GitHub's report format) for the selected period. It contains only authorized centers. To choose a single month or any dates, select **Custom** in the top bar; see 3.1.
+
+If you manage more than one cost center, a dialog asks which ones to include. Tick **All cost centers** for everything. The result is one CSV file, and its `cost_center_name` column shows which cost center each row belongs to. Cost centers without usage in the period add no rows.
+
+![Choosing the cost centers to combine in one AI credits CSV](../images/owner_multi_cost_center_download_en.png)
 
 ### 2.4 Member Individual Budgets
 
@@ -492,6 +496,10 @@ The org owner then selects `Organization owner: <org> (<enterprise>)` in the sam
 
 **Download AI credits CSV** at the top right saves one row per user, day and model for the selected period and scope. With **All usage by members** it also contains rows billed to other organizations, without their repository names. The data comes from the report the administrator fetched for the whole enterprise.
 
+If you manage more than one organization, a dialog asks which ones to include. Tick **All organizations** for everything. The result is one CSV file, and its `organization` column shows which organization each row is billed to. Organizations without usage in the period add no rows.
+
+![Choosing the organizations to combine in one AI credits CSV](../images/owner_multi_org_download_en.png)
+
 ![Organization owner usage with the Download AI credits CSV button](../images/owner_download_toolbar_en.png)
 
 ![Organization owner view: organization budget and all usage by members](../images/org_owner_usage_en.png)
@@ -517,7 +525,11 @@ The person signs in with username and password and sees only the assigned scopes
 
 ### 3.1 Sign-In and Personal Portal
 
-Choose **Sign in with GitHub** using your own account. Non-admins enter a personal portal with **My Usage** and requests. All Time / Current Month is available at the top; the user menu contains language, theme and sign-out.
+Choose **Sign in with GitHub** using your own account. Non-admins enter a personal portal with **My Usage** and requests. All Time / Current Month / Custom is available at the top; the user menu contains language, theme and sign-out.
+
+**Custom** shows one of the last 24 months, or any dates: enter a start and end date and select **Apply**. It applies to My Usage, the owner views and their CSV download. Budgets and credit pools always show their current state, and a month without an imported report stays empty.
+
+![Custom period with a month selected in the organization owner view](../images/owner_custom_period_en.png)
 
 Personal data is matched by GitHub login against administrator-collected records. You do not need to supply a PAT. Ask the administrator to investigate account renames, missing sync or report coverage. Center membership does not grant access to colleagues' usage.
 

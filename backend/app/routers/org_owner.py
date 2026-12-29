@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..services.api_manager import api_manager
@@ -39,10 +39,10 @@ from .cost_center_owner import (
     is_view_only,
     live_center,
     lowercase_logins,
+    owner_period,
     require_edit_access,
 )
 from .data import _append_audit_log, _cached_budget
-from .me import resolve_period
 
 router = APIRouter(tags=["org-owner"])
 
@@ -174,24 +174,24 @@ async def verify_org_budget_write(request: Request, org: str, login: str) -> tup
     return user, entry
 
 
+def in_org_scope(record: dict, enterprise: str, org: str, start: str, end: str,
+                 members: set[str] | None = None) -> bool:
+    """Whether a record is billed to ``org``, or, given ``members``, belongs to one of those users."""
+    if members is not None:
+        if str(record.get("username") or "").lower() not in members:
+            return False
+    elif str(record.get("organization") or "").lower() != org.lower():
+        return False
+    record_enterprise = record.get("enterprise") or record.get("enterprise_slug")
+    if record_enterprise and record_enterprise.lower() != enterprise.lower():
+        return False
+    day = record.get("date", "")
+    return not ((start and day < start) or (end and day > end))
+
+
 def scoped_org_records(records: list[dict], enterprise: str, org: str, start: str, end: str,
                        members: set[str] | None = None) -> list[dict]:
-    """Records billed to ``org``, or, given ``members``, every record of those users."""
-    result = []
-    for record in records:
-        if members is not None:
-            if str(record.get("username") or "").lower() not in members:
-                continue
-        elif str(record.get("organization") or "").lower() != org.lower():
-            continue
-        record_enterprise = record.get("enterprise") or record.get("enterprise_slug")
-        if record_enterprise and record_enterprise.lower() != enterprise.lower():
-            continue
-        day = record.get("date", "")
-        if (start and day < start) or (end and day > end):
-            continue
-        result.append(record)
-    return result
+    return [record for record in records if in_org_scope(record, enterprise, org, start, end, members)]
 
 
 def _member_logins(snapshot: dict) -> set[str]:
@@ -285,12 +285,13 @@ async def my_owned_orgs(request: Request):
 
 
 @router.get("/me/owned-org")
-async def org_owner_dashboard(request: Request, org: str, period: str = "all", scope: str = "billed"):
+async def org_owner_dashboard(request: Request, org: str, period: str = "all", scope: str = "billed",
+                              date_from: str = "", date_to: str = ""):
     user, entry = require_org_owner(request, org)
+    mode, start, end = owner_period(period, date_from, date_to)
     org, enterprise = entry["org"], entry["enterprise"]
     snapshot = org_snapshot(org) or {}
     settings = load_settings()
-    mode, start, end = resolve_period(period, "", "")
     usage_scope = "members" if scope == "members" else "billed"
     member_logins = _member_logins(snapshot) if usage_scope == "members" else None
     budget_status = "live"
@@ -385,21 +386,30 @@ async def save_org_budget(params: OrgBudgetUpdate, request: Request):
 
 
 @router.get("/me/owned-org/ai-credits.csv")
-async def download_org_ai_credits(request: Request, org: str, period: str = "all", scope: str = "billed"):
-    """The AI credit rows behind the org owner view, in GitHub's report format."""
-    _, entry = require_org_owner(request, org)
-    org, enterprise = entry["org"], entry["enterprise"]
-    _, start, end = resolve_period(period, "", "")
-    members = _member_logins(org_snapshot(org) or {}) if scope == "members" else None
-    records = scoped_org_records(load_all_csv_records(CSV_TYPE_AI), enterprise, org, start, end, members)
+async def download_org_ai_credits(request: Request, org: list[str] = Query(), period: str = "all", scope: str = "billed",
+                                  date_from: str = "", date_to: str = ""):
+    """The AI credit rows behind the org owner view, in GitHub's report format.
+
+    ``org`` may be repeated: the rows of all these orgs are merged into one file, each row once.
+    """
+    entries = {entry["org"].lower(): entry for _, entry in (require_org_owner(request, name) for name in org)}
+    _, start, end = owner_period(period, date_from, date_to)
+    by_members = scope == "members"
+    scopes = [
+        (entry["enterprise"], entry["org"], start, end,
+         _member_logins(org_snapshot(entry["org"]) or {}) if by_members else None)
+        for entry in entries.values()
+    ]
     # Usage billed to other orgs may name repositories this owner cannot see.
     records = [
-        record if str(record.get("organization") or "").lower() == org.lower() else {**record, "repository": ""}
-        for record in records
+        record if str(record.get("organization") or "").lower() in entries else {**record, "repository": ""}
+        for record in load_all_csv_records(CSV_TYPE_AI)
+        if any(in_org_scope(record, *org_scope) for org_scope in scopes)
     ]
     if not records:
         raise _code(404, "no_usage_data")
-    name = ["ai-credits", org, *(["all-member-usage"] if members is not None else [])]
+    source = next(iter(entries.values()))["org"] if len(entries) == 1 else f"{len(entries)}-organizations"
+    name = ["ai-credits", source, *(["all-member-usage"] if by_members else [])]
     return Response(export_csv(csv_columns(CSV_TYPE_AI), records), media_type="text/csv; charset=utf-8", headers=export_headers(name, records))
 
 

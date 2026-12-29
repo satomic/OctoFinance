@@ -1,6 +1,6 @@
 # OctoFinance — Responsible AI & Security
 
-> Applies to **v2.4.1**.
+> Applies to **v2.4.2**.
 
 ## Responsible AI (RAI) Notes
 
@@ -156,9 +156,10 @@ same name, nor the reverse.
 
 Organization and cost center owners can download the AI credit rows behind their
 view as CSV. The server applies the same ownership check and row filter as the
-view on every request; the client only chooses the organization or cost center,
-period and scope. In the *All usage by members* scope, repository names are
-removed from rows billed to other organizations.
+view on every request; the client only chooses the organizations or cost centers,
+period and scope. A download that combines several of them is refused as a whole
+when the user may not see one of them. In the *All usage by members* scope,
+repository names are removed from rows billed to organizations outside the file.
 
 ### Deployment Notes
 

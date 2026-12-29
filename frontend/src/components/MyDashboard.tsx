@@ -8,11 +8,12 @@ import { useMyDashboard } from "../hooks/useMe";
 import { SortTh } from "./SortTh";
 import { useSortableRows } from "../hooks/useSortableRows";
 import { AiUsageMetricsPanel } from "./AiUsageMetricsPanel";
+import type { PeriodQuery } from "../utils/period";
 import type { MyDashboardData, UserBudget } from "../types";
 
 interface Props {
   refreshKey?: number;
-  period?: "all" | "current_month";
+  period?: PeriodQuery;
 }
 
 const COLORS = ["#58a6ff", "#3fb950", "#d29922", "#f85149", "#bc8cff", "#f778ba", "#79c0ff", "#56d364"];
@@ -61,7 +62,7 @@ function BudgetMeter({ amount, consumed, pct }: { amount: number; consumed: numb
   );
 }
 
-export function MyDashboard({ refreshKey = 0, period = "all" }: Props) {
+export function MyDashboard({ refreshKey = 0, period }: Props) {
   const { t } = useI18n();
   const { data, loading, refetch } = useMyDashboard(refreshKey, period);
 

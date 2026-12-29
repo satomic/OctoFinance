@@ -5,11 +5,15 @@ import { OrgBudgetDialog } from "./OrgBudgetDialog";
 import { OwnerBudgetEditor, OwnerSection, OwnerUsageSections } from "./OwnerShared";
 import { useOwnerFormatters } from "../hooks/useOwnerFormatters";
 import { useBudgetLimitText } from "../hooks/useBudgetLimitText";
+import { usePeriodLabel } from "../hooks/usePeriodLabel";
+import type { PeriodQuery } from "../utils/period";
 import type { OrgOwnerDashboardData, OwnedOrg } from "../types";
 
 interface Props {
   org: OwnedOrg;
-  period: "all" | "current_month";
+  /** Every organization of the user, offered for a merged download. */
+  orgs: OwnedOrg[];
+  period: PeriodQuery;
   isAccount: boolean;
 }
 
@@ -34,10 +38,11 @@ const LIMIT_MESSAGES = {
 } as const;
 
 /** Organization owner view: org usage and member individual budgets. */
-export function OwnerOrgDashboard({ org, period, isAccount }: Props) {
+export function OwnerOrgDashboard({ org, orgs, period, isAccount }: Props) {
   const { t } = useI18n();
   const { money } = useOwnerFormatters();
   const limitText = useBudgetLimitText();
+  const periodLabel = usePeriodLabel(period);
   const [data, setData] = useState<OrgOwnerDashboardData | null>(null);
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
@@ -51,7 +56,7 @@ export function OwnerOrgDashboard({ org, period, isAccount }: Props) {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch(`/api/me/owned-org?${new URLSearchParams({ org: org.org, period, scope })}`, { signal: controller.signal })
+    fetch(`/api/me/owned-org?${new URLSearchParams({ org: org.org, ...period, scope })}`, { signal: controller.signal })
       .then(async (response) => {
         const result = await response.json();
         if (!response.ok) throw new Error(response.status === 403 ? t("orgOwner.accessDenied") : result.detail || t("orgOwner.loadFailed"));
@@ -109,14 +114,24 @@ export function OwnerOrgDashboard({ org, period, isAccount }: Props) {
 
   const reason = data.budget_read_only_reason;
   const orgBudget = data.org_budgets[0];
-  const downloadUrl = `/api/me/owned-org/ai-credits.csv?${new URLSearchParams({ org: org.org, period, scope })}`;
+  const downloadUrl = (names: string[]) => `/api/me/owned-org/ai-credits.csv?${new URLSearchParams([
+    ...names.map((name) => ["org", name]), ...Object.entries(period), ["scope", scope],
+  ])}`;
 
   return (
     <div className="csv-dashboard cc-owner-dashboard">
       <div className="csv-filters cc-owner-toolbar">
         <div className="cc-owner-heading"><h2>{data.org}</h2><span className="cc-user-muted">{data.enterprise} · {t(isAccount ? "budgetManager.role" : "orgOwner.owner")}</span></div>
         <div className="cc-owner-toolbar-actions">
-          <AiCreditsDownload key={downloadUrl} url={downloadUrl} hasData={data.ai_usage.has_data} />
+          <AiCreditsDownload
+            key={requestKey}
+            kind="org"
+            url={downloadUrl}
+            hasData={!loading && data.ai_usage.has_data}
+            scopes={orgs.map((entry) => ({ key: entry.org, label: entry.org }))}
+            current={org.org}
+            periodLabel={scope === "members" ? `${periodLabel} · ${t("orgOwner.scopeMembers")}` : periodLabel}
+          />
           <div className="view-toggle">
             <button className={`btn btn-small btn-toggle ${tab === "usage" ? "btn-toggle-active" : ""}`} onClick={() => setTab("usage")}>{t("orgOwner.usage")}</button>
             <button className={`btn btn-small btn-toggle ${tab === "settings" ? "btn-toggle-active" : ""}`} onClick={() => setTab("settings")}>{t("settings.title")}</button>

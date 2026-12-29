@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useI18n } from "../contexts/I18nContext";
 import { useUIState } from "../contexts/UIStateContext";
 import { MyDashboard } from "./MyDashboard";
@@ -10,6 +10,7 @@ import { OwnerCostCenterDashboard } from "./OwnerCostCenterDashboard";
 import { OwnerOrgDashboard } from "./OwnerOrgDashboard";
 import { HelpAssistant } from "./HelpAssistant";
 import { flashAnchor, useNavigationHandler } from "../help/helpNavigation";
+import type { PeriodQuery } from "../utils/period";
 import type { AuthUser, OwnedCostCenter, OwnedOrg, UpdateInfo } from "../types";
 
 interface Props {
@@ -27,7 +28,12 @@ interface Props {
 export function UserPortal({ user, version, update, onLogout }: Props) {
   const { t } = useI18n();
   const ui = useUIState();
-  const period = ui.periodMode ?? "all";
+  const periodMode = ui.periodMode ?? "all";
+  const range = ui.portalRange;
+  const period = useMemo<PeriodQuery>(
+    () => range ? { period: "all", date_from: range.from, date_to: range.to } : { period: periodMode },
+    [periodMode, range],
+  );
   const isAccount = user.auth_type === "account";
   const [tab, setTab] = useState<"usage" | "budget">("usage");
   const [ownedCenters, setOwnedCenters] = useState<OwnedCostCenter[]>([]);
@@ -125,7 +131,12 @@ export function UserPortal({ user, version, update, onLogout }: Props) {
               {ownedOrgs.map((org) => <option key={orgRole(org)} value={orgRole(org)}>{orgLabel}: {org.org} ({org.enterprise})</option>)}
             </optgroup>}
           </select>}
-          <PeriodToggle value={period} onChange={(v) => ui.patch({ periodMode: v })} />
+          <PeriodToggle
+            value={periodMode}
+            onChange={(v) => ui.patch({ periodMode: v, portalRange: null })}
+            range={range}
+            onRangeChange={(portalRange) => ui.patch({ portalRange })}
+          />
           {!isAccount && !selectedCenter && !selectedOrg && <div className="view-toggle">
             <button
               className={`btn btn-small btn-toggle ${tab === "usage" ? "btn-toggle-active" : ""}`}
@@ -164,8 +175,8 @@ export function UserPortal({ user, version, update, onLogout }: Props) {
         <main className="main-content">
           <div className="unified-dashboard">
             {rolesError && <p className="settings-error" role="alert">{t("ccOwner.loadFailed")}</p>}
-            {selectedCenter ? <OwnerCostCenterDashboard key={`${activeRole}:${period}`} center={selectedCenter} period={period} isAccount={isAccount} />
-              : selectedOrg ? <OwnerOrgDashboard key={`${activeRole}:${period}`} org={selectedOrg} period={period} isAccount={isAccount} />
+            {selectedCenter ? <OwnerCostCenterDashboard key={activeRole} center={selectedCenter} centers={ownedCenters} period={period} isAccount={isAccount} />
+              : selectedOrg ? <OwnerOrgDashboard key={activeRole} org={selectedOrg} orgs={ownedOrgs} period={period} isAccount={isAccount} />
               : isAccount ? rolesLoaded && !rolesError && <div className="dashboard-empty">{t("budgetManager.noScopes")}</div>
               : tab === "usage" ? <MyDashboard period={period} /> : <BudgetRequestPanel />}
           </div>

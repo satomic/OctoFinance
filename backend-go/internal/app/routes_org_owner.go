@@ -9,7 +9,9 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -462,30 +464,33 @@ func orgoVerifyBudgetWrite(c *Ctx, org, login string) (jx.M, jx.M, *ccoHTTPError
 	return user, entry, nil
 }
 
-// orgoScopedRecords keeps records billed to org, or, given members, every record of those users.
-// The rows are shared, callers must not modify them.
+// orgoInScope reports whether a record is billed to org, or, given members, belongs to one of those users.
+func orgoInScope(r CSVRecord, enterprise, org, start, end string, members jx.StrSet) bool {
+	if members != nil {
+		if !members.Has(strings.ToLower(r["username"])) {
+			return false
+		}
+	} else if !strings.EqualFold(r["organization"], org) {
+		return false
+	}
+	recEnt := r["enterprise"]
+	if recEnt == "" {
+		recEnt = r["enterprise_slug"]
+	}
+	if recEnt != "" && !strings.EqualFold(recEnt, enterprise) {
+		return false
+	}
+	day := r["date"]
+	return !((start != "" && day < start) || (end != "" && day > end))
+}
+
+// orgoScopedRecords returns the shared rows, callers must not modify them.
 func orgoScopedRecords(records []CSVRecord, enterprise, org, start, end string, members jx.StrSet) []CSVRecord {
 	result := []CSVRecord{}
 	for _, r := range records {
-		if members != nil {
-			if !members.Has(strings.ToLower(r["username"])) {
-				continue
-			}
-		} else if !strings.EqualFold(r["organization"], org) {
-			continue
+		if orgoInScope(r, enterprise, org, start, end, members) {
+			result = append(result, r)
 		}
-		recEnt := r["enterprise"]
-		if recEnt == "" {
-			recEnt = r["enterprise_slug"]
-		}
-		if recEnt != "" && !strings.EqualFold(recEnt, enterprise) {
-			continue
-		}
-		day := r["date"]
-		if (start != "" && day < start) || (end != "" && day > end) {
-			continue
-		}
-		result = append(result, r)
 	}
 	return result
 }
@@ -635,7 +640,6 @@ func orgoMyOrgs(c *Ctx) any {
 func orgoDashboard(c *Ctx) any {
 	q := &ccoQuery{c: c}
 	rawOrg := q.required("org")
-	period := c.Query("period", "all")
 	usageScope := "billed"
 	if c.Query("scope", "billed") == "members" {
 		usageScope = "members"
@@ -647,10 +651,13 @@ func orgoDashboard(c *Ctx) any {
 	if herr != nil {
 		return herr.resp()
 	}
+	mode, start, end, herr := ownerPeriod(c)
+	if herr != nil {
+		return herr.resp()
+	}
 	org, enterprise := jx.Str(entry["org"]), jx.Str(entry["enterprise"])
 	snap := OrgSnapshot(org)
 	settings := LoadOrgOwnerSettings()
-	mode, start, end := ResolvePeriod(period, "", "")
 	var memberLogins jx.StrSet
 	if usageScope == "members" {
 		memberLogins = orgoMemberLogins(snap)
@@ -738,35 +745,62 @@ func orgoMemberLogins(snap jx.M) jx.StrSet {
 }
 
 // orgoDownloadAICredits serves the AI credit rows behind the org owner view, in GitHub's report format.
+// "org" may be repeated: the rows of all these orgs are merged into one file, each row once.
 func orgoDownloadAICredits(c *Ctx) any {
 	q := &ccoQuery{c: c}
-	rawOrg := q.required("org")
+	q.required("org")
 	if r := q.result(); r != nil {
 		return r
 	}
-	_, entry, herr := orgoRequireOwner(c, rawOrg)
+	type orgScope struct {
+		enterprise, org string
+		members         jx.StrSet
+	}
+	byMembers := c.Query("scope", "billed") == "members"
+	selected := jx.StrSet{}
+	scopes := []orgScope{}
+	for _, rawOrg := range c.R.URL.Query()["org"] {
+		_, entry, herr := orgoRequireOwner(c, rawOrg)
+		if herr != nil {
+			return herr.resp()
+		}
+		scope := orgScope{enterprise: jx.Str(entry["enterprise"]), org: jx.Str(entry["org"])}
+		if selected.Has(strings.ToLower(scope.org)) {
+			continue
+		}
+		selected.Add(strings.ToLower(scope.org))
+		if byMembers {
+			scope.members = orgoMemberLogins(OrgSnapshot(scope.org))
+		}
+		scopes = append(scopes, scope)
+	}
+	_, start, end, herr := ownerPeriod(c)
 	if herr != nil {
 		return herr.resp()
 	}
-	org, enterprise := jx.Str(entry["org"]), jx.Str(entry["enterprise"])
-	_, start, end := ResolvePeriod(c.Query("period", "all"), "", "")
-	name := []string{"ai-credits", org}
-	var members jx.StrSet
-	if c.Query("scope", "billed") == "members" {
-		members = orgoMemberLogins(OrgSnapshot(org))
-		name = append(name, "all-member-usage")
+	records := []CSVRecord{}
+	for _, r := range LoadAllCSVRecords(CSVTypeAI) {
+		if !slices.ContainsFunc(scopes, func(s orgScope) bool {
+			return orgoInScope(r, s.enterprise, s.org, start, end, s.members)
+		}) {
+			continue
+		}
+		// Usage billed to other orgs may name repositories this owner cannot see.
+		if r["repository"] != "" && !selected.Has(strings.ToLower(r["organization"])) {
+			r = maps.Clone(r)
+			r["repository"] = ""
+		}
+		records = append(records, r)
 	}
-	records := orgoScopedRecords(LoadAllCSVRecords(CSVTypeAI), enterprise, org, start, end, members)
 	if len(records) == 0 {
 		return orgoCode(404, "no_usage_data").resp()
 	}
-	for i, r := range records {
-		// Usage billed to other orgs may name repositories this owner cannot see.
-		if r["repository"] != "" && !strings.EqualFold(r["organization"], org) {
-			rec := maps.Clone(r)
-			rec["repository"] = ""
-			records[i] = rec
-		}
+	name := []string{"ai-credits", scopes[0].org}
+	if len(scopes) > 1 {
+		name[1] = strconv.Itoa(len(scopes)) + "-organizations"
+	}
+	if byMembers {
+		name = append(name, "all-member-usage")
 	}
 	SendCSVExport(c.W, name, CSVColumns(CSVTypeAI), records)
 	return nil

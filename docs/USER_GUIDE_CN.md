@@ -1,6 +1,6 @@
 # OctoFinance 完整使用指南
 
-适用版本：**v2.4.1**。[English](USER_GUIDE_EN.md)
+适用版本：**v2.4.2**。[English](USER_GUIDE_EN.md)
 
 OctoFinance 用于集中查看 GitHub Copilot 席位、采用情况、AI credits、账单与预算，并通过 AI 对话辅助成本治理。本指南按三个角色介绍功能；英文界面标签保留在操作步骤中，方便对照截图。
 
@@ -435,7 +435,11 @@ Input, Output & Cache 显示四项总量和趋势；模型、成员表提供明�
 
 只可读取授权中心范围。出现账单范围不明确提示时，部分记录无法可靠归属，应请管理员核对，不把当前结果当作完整账单。
 
-右上角的 **下载 AI Credits 明细 CSV** 可保存当前期间的明细，每个用户、日期、模型一行，格式与 GitHub 报表相同，且只包含被授权的中心。
+右上角的 **下载 AI Credits 明细 CSV** 可保存当前期间的明细，每个用户、日期、模型一行，格式与 GitHub 报表相同，且只包含被授权的中心。如需查看单个月份或任意日期，请在顶部选择 **自选期间**，见 3.1。
+
+管理多个成本中心时，点击后会先选择要包含的成本中心，也可勾选 **全部成本中心**。所有明细合并为一个 CSV 文件，`cost_center_name` 列标明每行所属的成本中心；该期间没有用量的成本中心不会产生明细行。
+
+![选择要合并到同一个 CSV 的成本中心](../images/owner_multi_cost_center_download_en.png)
 
 ### 2.4 成员个人预算
 
@@ -492,6 +496,10 @@ Org 负责人在与 Cost Center Owner 相同的角色选择器中选择 `Org 负
 
 点击右上角的 **下载 AI Credits 明细 CSV**，可按当前期间和用量范围保存明细，每个用户、日期、模型一行。选择 **成员的全部用量** 时，也包含计费到其他 org 的行，但不含其仓库名。数据来自管理员为整个 enterprise 一次性抓取的报表，负责人不需要 GitHub 账单权限。
 
+管理多个 org 时，点击后会先选择要包含的 org，也可勾选 **全部 org**。所有明细合并为一个 CSV 文件，`organization` 列标明每行计费归属的 org；该期间没有用量的 org 不会产生明细行。
+
+![选择要合并到同一个 CSV 的 org](../images/owner_multi_org_download_en.png)
+
 ![Org 负责人用量页的下载按钮](../images/owner_download_toolbar_en.png)
 
 ![Org 负责人视图：org 预算与成员的全部用量](../images/org_owner_usage_en.png)
@@ -517,7 +525,11 @@ Org 负责人在与 Cost Center Owner 相同的角色选择器中选择 `Org 负
 
 ### 3.1 登录与门户
 
-选择 **Sign in with GitHub**，使用自己的账号登录。非管理员进入个人门户，主要是 **My Usage** 与申请入口；顶部提供 All Time / Current Month，用户菜单提供语言、主题和退出。
+选择 **Sign in with GitHub**，使用自己的账号登录。非管理员进入个人门户，主要是 **My Usage** 与申请入口；顶部提供 All Time / Current Month / Custom（自选期间），用户菜单提供语言、主题和退出。
+
+**自选期间** 可选择最近 24 个月中的某个月，或输入起止日期后点击 **应用**。它对 My Usage、负责人视图和明细 CSV 下载都生效。预算和额度池始终显示当前状态；尚未导入报表的月份不会有数据。
+
+![在 org 负责人视图中选择某个月份](../images/owner_custom_period_en.png)
 
 个人数据按 GitHub 登录名匹配管理员已收集数据。用户不需要添加 PAT；账号变更、尚未同步或报表缺少自己时，请管理员核对。加入中心不自动获得查看同事数据的权限。
 

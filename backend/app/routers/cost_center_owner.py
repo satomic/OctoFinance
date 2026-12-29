@@ -1,8 +1,8 @@
 """Admin ownership assignment and authenticated, center-scoped owner views."""
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..services.api_manager import api_manager
@@ -161,29 +161,45 @@ def require_owner(request: Request, enterprise: str, cost_center_id: str) -> dic
     return user
 
 
-def scoped_records(records: list[dict], enterprise: str, center: dict, start: str, end: str) -> tuple[list[dict], bool]:
+def has_ambiguous_name(center: dict) -> bool:
+    """Whether several enterprises have a cost center of this name."""
     matching_enterprises = {
         slug for slug, snapshot in data_collector.load_all_latest("cost_centers").items()
         if any(item.get("name") == center["name"] for item in snapshot.get("cost_centers", []))
     }
-    ambiguous = len(matching_enterprises) > 1
-    result = []
-    for record in records:
-        record_enterprise = record.get("enterprise") or record.get("enterprise_slug")
-        if record_enterprise and record_enterprise.lower() != enterprise.lower():
-            continue
-        if not record_enterprise and ambiguous:
-            continue
-        if record.get("cost_center_id"):
-            if str(record["cost_center_id"]) != str(center["id"]):
-                continue
-        elif record.get("cost_center_name") != center["name"]:
-            continue
-        day = record.get("date", "")
-        if (start and day < start) or (end and day > end):
-            continue
-        result.append(record)
-    return result, ambiguous
+    return len(matching_enterprises) > 1
+
+
+def in_center_scope(record: dict, enterprise: str, center: dict, ambiguous: bool, start: str, end: str) -> bool:
+    record_enterprise = record.get("enterprise") or record.get("enterprise_slug")
+    if record_enterprise and record_enterprise.lower() != enterprise.lower():
+        return False
+    if not record_enterprise and ambiguous:
+        return False
+    if record.get("cost_center_id"):
+        if str(record["cost_center_id"]) != str(center["id"]):
+            return False
+    elif record.get("cost_center_name") != center["name"]:
+        return False
+    day = record.get("date", "")
+    return not ((start and day < start) or (end and day > end))
+
+
+def scoped_records(records: list[dict], enterprise: str, center: dict, start: str, end: str) -> tuple[list[dict], bool]:
+    ambiguous = has_ambiguous_name(center)
+    return [record for record in records if in_center_scope(record, enterprise, center, ambiguous, start, end)], ambiguous
+
+
+def owner_period(period: str, date_from: str, date_to: str) -> tuple[str, str, str]:
+    """The period of an owner view, refusing dates that would silently match nothing."""
+    mode, start, end = resolve_period(period, date_from, date_to)
+    try:
+        valid = all(date.fromisoformat(day).isoformat() == day for day in (start, end) if day)
+    except ValueError:
+        valid = False
+    if not valid or (start and end and start > end):
+        raise HTTPException(422, detail={"code": "invalid_date_range"})
+    return mode, start, end
 
 
 def lowercase_logins(records: list[dict]) -> list[dict]:
@@ -226,8 +242,10 @@ async def my_owned_centers(request: Request):
 
 
 @router.get("/me/owned-cost-center")
-async def owner_dashboard(request: Request, enterprise: str, cost_center_id: str, period: str = "all", live: bool = True):
+async def owner_dashboard(request: Request, enterprise: str, cost_center_id: str, period: str = "all",
+                          date_from: str = "", date_to: str = "", live: bool = True):
     user = require_owner(request, enterprise, cost_center_id)
+    mode, start, end = owner_period(period, date_from, date_to)
     center = dict(get_center(enterprise, cost_center_id))
     credit_status = "cached"
     credit_error = None
@@ -247,7 +265,6 @@ async def owner_dashboard(request: Request, enterprise: str, cost_center_id: str
                 raise
             credit_status = "unavailable"
             credit_error = error.detail
-    mode, start, end = resolve_period(period, "", "")
     ai_records, ambiguous = scoped_records(load_all_csv_records(CSV_TYPE_AI), enterprise, center, start, end)
     usage_records, usage_ambiguous = scoped_records(load_all_csv_records(CSV_TYPE_USAGE), enterprise, center, start, end)
     budget_status = "live"
@@ -300,17 +317,31 @@ async def owner_dashboard(request: Request, enterprise: str, cost_center_id: str
 
 
 @router.get("/me/owned-cost-center/ai-credits.csv")
-async def download_center_ai_credits(request: Request, enterprise: str, cost_center_id: str, period: str = "all"):
-    """The AI credit rows behind the cost center owner view, in GitHub's report format."""
-    require_owner(request, enterprise, cost_center_id)
-    center = get_center(enterprise, cost_center_id)
-    _, start, end = resolve_period(period, "", "")
-    records, _ = scoped_records(load_all_csv_records(CSV_TYPE_AI), enterprise, center, start, end)
+async def download_center_ai_credits(request: Request, enterprise: list[str] = Query(), cost_center_id: list[str] = Query(),
+                                     period: str = "all", date_from: str = "", date_to: str = ""):
+    """The AI credit rows behind the cost center owner view, in GitHub's report format.
+
+    ``enterprise`` and ``cost_center_id`` may be repeated in pairs: the rows of all these
+    centers are merged into one file, each row once.
+    """
+    if len(enterprise) != len(cost_center_id):
+        raise HTTPException(422, detail={"code": "invalid_cost_centers"})
+    selected = list(dict.fromkeys(zip(enterprise, cost_center_id)))
+    for slug, center_id in selected:
+        require_owner(request, slug, center_id)
+    centers = [(slug, get_center(slug, center_id)) for slug, center_id in selected]
+    _, start, end = owner_period(period, date_from, date_to)
+    scopes = [(slug, center, has_ambiguous_name(center), start, end) for slug, center in centers]
+    records = [
+        record for record in load_all_csv_records(CSV_TYPE_AI)
+        if any(in_center_scope(record, *scope) for scope in scopes)
+    ]
     if not records:
         raise HTTPException(404, detail={"code": "no_usage_data"})
+    source = centers[0][1]["name"] if len(centers) == 1 else f"{len(centers)}-cost-centers"
     return Response(
         export_csv(csv_columns(CSV_TYPE_AI), records), media_type="text/csv; charset=utf-8",
-        headers=export_headers(["ai-credits", center["name"]], records),
+        headers=export_headers(["ai-credits", source], records),
     )
 
 

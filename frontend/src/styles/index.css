@@ -2250,6 +2250,16 @@ label.login-field > span {
   color: #fff;
 }
 
+.ai-credits-download-scopes {
+  max-height: 240px;
+  margin: 0;
+}
+
+.ai-credits-download-all {
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+
 .ai-credits-download-error {
   color: var(--danger);
   font-size: 12px;
@@ -3982,8 +3992,28 @@ th.th-sorted .th-sort-arrow {
 
 .period-toggle {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.period-range {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.period-range .cc-native-select {
+  width: auto;
+}
+
+.period-range .cc-native-select,
+.period-range .dashboard-date-input {
+  height: 26px;
+  box-sizing: border-box;
+  padding-top: 0;
+  padding-bottom: 0;
 }
 
 .period-hint {

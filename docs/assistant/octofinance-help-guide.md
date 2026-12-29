@@ -71,7 +71,7 @@ Clicking a link moves the app to that place and briefly highlights the target. L
 | `#/me/usage` | **My Usage** tab |
 | `#/me/budget` | **Budget Requests** tab (request a budget or a cost center change, see history) |
 | `#/me/role` | The role dropdown at the top (**Personal view**, a cost center you own, or an organization you own); only shown to owners |
-| `#/toolbar/period` | The **All Time / Current Month** switch |
+| `#/toolbar/period` | The **All Time / Current Month / Custom** switch |
 | `#/toolbar/feedback` | The **Report an Issue** link |
 | `#/user-menu` | The user chip (theme, language, sign out) |
 
@@ -227,7 +227,7 @@ Most tabs have filters (organization, cost center, enterprise team, user, date r
 
 ## Personal portal (regular users)
 
-- [My Usage](#/me/usage): budget, consumed, remaining; **My GitHub Budget** (effective individual or universal budget); **My Cost Centers** (membership, direct or inherited, AI Credit Cap); AI credit quota; **My Copilot Seats**; activity and feature use; AI credit usage by model; Input, Output & Cache; billed usage. Sections appear only when data exists. Use [All Time / Current Month](#/toolbar/period); choose Current Month to see what is left this billing cycle.
+- [My Usage](#/me/usage): budget, consumed, remaining; **My GitHub Budget** (effective individual or universal budget); **My Cost Centers** (membership, direct or inherited, AI Credit Cap); AI credit quota; **My Copilot Seats**; activity and feature use; AI credit usage by model; Input, Output & Cache; billed usage. Sections appear only when data exists. Use [All Time / Current Month / Custom](#/toolbar/period); choose Current Month to see what is left this billing cycle. **Custom** offers one of the last 24 months or a start and end date (then **Apply**); it also applies to the owner views and their CSV download. Budgets always show their current state, and months without an imported CSV stay empty.
 - [Budget Requests](#/me/budget): request a **Budget** (enter the *total* monthly amount you want, e.g. 100 to go from 50 to 100, plus a reason) or a **Cost Center** change (choose the destination or *Unassigned*; inherited memberships from an org/team cannot be changed here). **My Request History** shows status: Pending (can be withdrawn), Approved, Rejected, Failed / Not synced, Created / Updated / Applied.
 - Regular users do not have the AI Chat, dashboards, Settings or sync; that is expected. Their data comes from what administrators synced, matched by GitHub login.
 
@@ -236,14 +236,14 @@ Most tabs have filters (organization, cost center, enterprise team, user, date r
 - Switch views with the [role dropdown](#/me/role): **Personal view** or `Owner: <center> (<enterprise>)`. Roles refresh every minute and when the window regains focus.
 - The owner view has two tabs: **Usage** (AI Credit Cap status read-only, credit pool consumed / included / remaining, AI credits and cost, billed cost, members, charts by model and member, Input, Output & Cache) and **Settings** (member individual budgets).
 - Owners can set or edit **individual budgets** for members only when the AI Credit Cap is **enabled** and verified. With the cap off (or unknown), budgets are read-only, to avoid uncapped spending. Only administrators can change the cap. There is no maximum amount unless an administrator selects the **Organization budget + cost center credit pool** limit in [Org Owners](#/dashboard/orgowners); then a **Maximum** column shows it.
-- **Download AI credits CSV** (button at the top right of the view, next to the tabs) saves the rows behind the view (one per user, day and model, GitHub's report format) for the selected period; only the owned center.
+- **Download AI credits CSV** (button at the top right of the view, next to the tabs) saves the rows behind the view (one per user, day and model, GitHub's report format) for the selected period; only owned centers. With more than one cost center, a dialog asks which to include (or **All cost centers**) and combines them in one file; the `cost_center_name` column tells them apart.
 - Owners cannot sync data, configure PATs/SSO, use the AI Chat, approve requests or see centers they do not own.
 
 ## Organization owners
 
 - An organization owner (GitHub *admin* role) gets the role only after an administrator turns it on for that org in [Org Owners](#/dashboard/orgowners), and only for orgs inside an enterprise. Pick `Organization owner: <org> (<enterprise>)` in the [role dropdown](#/me/role).
 - The view shows the organization budget (amount, consumed, remaining) and two tabs: **Organization usage** (AI credits and cost, billed cost, members, charts by model and member, Input, Output & Cache) with a scope switch: **Billed to this org** (default; records GitHub bills to the org, i.e. users whose Copilot seat comes from it, matching the bill and the org budget) or **All usage by members** (everything the org's current members used, whichever org is billed; can overlap other orgs) and **Settings** (member individual budgets).
-- **Download AI credits CSV** (button at the top right of the view, next to the tabs) saves one row per user, day and model for the selected period and scope. The data is what the administrator fetched for the whole enterprise; owners need no GitHub billing permission.
+- **Download AI credits CSV** (button at the top right of the view, next to the tabs) saves one row per user, day and model for the selected period and scope. With more than one organization, a dialog asks which to include (or **All organizations**) and combines them in one file; the `organization` column tells them apart. The data is what the administrator fetched for the whole enterprise; owners need no GitHub billing permission.
 - Member budgets are editable only while the organization has an AI credits budget on GitHub. The global **Budget limit** set by an administrator caps each member's budget; the **Maximum** column shows it. With **Organization budget + cost center credit pool** the limit is the org budget plus the credit pool of the member's cost center ($0.01 per credit, only while that center's AI Credit Cap is on), because GitHub counts included credits against individual budgets while an org budget only covers paid usage. Before every save, the owner role, the member's membership, the org budget and (when it counts) the pool are checked again on GitHub.
 - A member has one individual budget across the enterprise, so cost center owners, other org owners or administrators may also change it; the latest save applies.
 
