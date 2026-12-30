@@ -291,7 +291,8 @@ def _build_tools_for_session(self, working_directory):
 | `backend/app/routers/org_owner.py` | Organization owners: admin enablement per org + global budget limit (`/api/data/org-owner*`), owner views and member budgets (`/api/me/owned-org*`) |
 | `backend/app/services/org_owners.py` | Org owner settings (`data/org_owner_settings.json`), org-budget matching, owned orgs from the synced `org_owners` dataset |
 | `backend/app/services/budget_managers.py` | Budget manager accounts for people without a GitHub account (`data/budget_managers.json`, session login `local:<username>`); admin API in `routers/budget_managers.py` (Go: `internal/app/budget_managers.go`) |
-| `backend/app/routers/budget_requests.py` | Budget request → approval → real GitHub budget |
+| `backend/app/routers/budget_requests.py` | Budget request → approval → real GitHub budget. Org owners and budget managers review their members' requests through `routers/org_owner.py` (`/api/me/owned-org/budget-request*`) |
+| `backend/app/services/budget_schedules.py` | Scheduled budget changes (`data/budget_schedules.json`): recurrence, background execution, retries; API and GitHub access in `routers/budget_schedules.py` (Go: `internal/app/budget_schedules.go`, `routes_budget_schedules.go`) |
 | `backend/app/routers/prompts.py` | Saved chat prompt library (`/api/prompts`) |
 | `backend/app/services/prompt_library.py` | Saved prompts storage (`data/saved_prompts.json`): per-admin, optional sharing |
 | `backend/app/services/auth_store.py` | Credentials, OAuth config, persisted sessions |

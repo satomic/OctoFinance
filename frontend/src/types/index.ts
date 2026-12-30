@@ -433,6 +433,8 @@ export interface OwnedCostCenter {
 export interface OwnedOrg {
   org: string;
   enterprise: string;
+  /** Budget requests of members waiting for a decision; 0 when the user can only view. */
+  pending_requests: number;
 }
 
 /** A person without a GitHub account who manages budgets of the assigned scopes. */
@@ -1015,4 +1017,60 @@ export interface SavedPrompt {
   created_at: string;
   updated_at: string;
   last_used_at: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// Scheduled budget changes
+// ---------------------------------------------------------------------------
+
+export type ScheduleRepeat = "once" | "weekly" | "monthly";
+
+export interface ScheduleStep {
+  /** One-time plans: `YYYY-MM-DDTHH:MM` in the plan's time zone. */
+  at?: string;
+  /** Weekly: 0 (Monday) to 6. Monthly: 1 to 31, or -1 (last day) to -10. */
+  day?: number;
+  time?: string;
+  /** null puts back the amount the budget had before the plan changed it. */
+  amount: number | null;
+}
+
+export interface ScheduleDefinition {
+  repeat: ScheduleRepeat;
+  timezone: string;
+  steps: ScheduleStep[];
+  /** Last day on which a cycle may start; "" for no end. */
+  until: string;
+  start_now: boolean;
+  note: string;
+}
+
+export interface ScheduledChange {
+  at: string;
+  step: number;
+  amount: number | null;
+}
+
+export interface BudgetSchedule extends Omit<ScheduleDefinition, "start_now"> {
+  id: string;
+  enterprise: string;
+  target: { type: "user" | "budget"; login?: string; budget_id?: string; scope?: string; name?: string };
+  status: "active" | "paused" | "completed";
+  next: { at: string; step: number } | null;
+  upcoming: ScheduledChange[];
+  /** Present while the plan has changed the budget and may still put it back; null amount: there was no budget. */
+  original?: { amount: number | null };
+  retry?: { attempts: number; at: string; error: string };
+  /** Newest first. */
+  history: {
+    at: string;
+    scheduled_for: string;
+    step: number;
+    status: "applied" | "skipped" | "missed" | "blocked" | "failed";
+    amount?: number | null;
+    previous_amount?: number | null;
+    error?: string;
+  }[];
+  can_edit: boolean;
+  updated_by: string;
 }

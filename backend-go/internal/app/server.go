@@ -224,6 +224,8 @@ func startup() {
 		printf("[OctoFinance] No PATs configured. Add a PAT via Settings to get started.")
 	}
 
+	go runSchedulesForever(scheduleOperations)
+
 	printf("[OctoFinance] Starting Copilot AI engine...")
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	if err := Engine.Start(ctx); err != nil {

@@ -13,7 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from .routers import actions, auth, budget_managers, budget_requests, chat, cost_center_owner, data, help, me, org_owner, pats, prompts, sessions, share, sync
+from .routers import actions, auth, budget_managers, budget_requests, budget_schedules, chat, cost_center_owner, data, help, me, org_owner, pats, prompts, sessions, share, sync
 from .routers.auth import (
     ADMIN_ONLY_PATHS,
     AUTH_PUBLIC_PATHS,
@@ -24,6 +24,7 @@ from .routers.auth import (
 from .config import APP_VERSION
 from .services.api_manager import api_manager
 from .services import credential_health
+from .services.budget_schedules import run_forever as run_schedules_forever
 from .services.copilot_engine import copilot_engine
 from .services.data_collector import data_collector
 from .services.ops_executor import ops_executor
@@ -118,6 +119,9 @@ async def lifespan(app: FastAPI):
     else:
         print("[OctoFinance] No PATs configured. Add a PAT via Settings to get started.")
 
+    # Scheduled budget changes, including those that fell due while the server was down
+    schedules_task = asyncio.create_task(run_schedules_forever(budget_schedules.OPERATIONS))
+
     # Start Copilot AI engine
     print("[OctoFinance] Starting Copilot AI engine...")
     try:
@@ -133,6 +137,7 @@ async def lifespan(app: FastAPI):
 
     # Shutdown
     print("[OctoFinance] Shutting down...")
+    schedules_task.cancel()
     sync_manager.stop_cron_scheduler()
     await copilot_engine.stop()
     await api_manager.close_all()
@@ -157,6 +162,7 @@ app.include_router(auth.router, prefix="/api")
 app.include_router(me.router, prefix="/api")
 app.include_router(cost_center_owner.router, prefix="/api")
 app.include_router(org_owner.router, prefix="/api")
+app.include_router(budget_schedules.router, prefix="/api")
 app.include_router(budget_managers.router, prefix="/api")
 app.include_router(budget_requests.router, prefix="/api")
 app.include_router(chat.router, prefix="/api")

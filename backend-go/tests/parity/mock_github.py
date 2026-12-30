@@ -81,6 +81,11 @@ for ent, snap in scope_files("cost_centers").items():
             if m.get("source_type") == "Org":
                 ORG_MEMBERS.setdefault(m["source_name"], []).append(
                     {"login": m["login"], "avatar_url": m.get("avatar_url", ""), "html_url": m.get("html_url", "")})
+ORG_ROLES = {}
+for snap in scope_files("org_owners").values():
+    roles = ORG_ROLES.setdefault((snap.get("org") or "").lower(), {})
+    roles.update({m["login"].lower(): "member" for m in snap.get("members", [])})
+    roles.update({m["login"].lower(): "admin" for m in snap.get("admins", [])})
 REPORTS = {}
 
 
@@ -176,6 +181,9 @@ class H(BaseHTTPRequestHandler):
             return 200, {"login": r[1], "company": ""}, J
         if r := m(r"/orgs/([^/]+)/members"):
             return 200, paginate(ORG_MEMBERS.get(r[1], []), qs), J
+        if r := m(r"/orgs/([^/]+)/memberships/([^/]+)"):
+            role = ORG_ROLES.get(r[1].lower(), {}).get(r[2].lower())
+            return (200, {"state": "active", "role": role}, J) if role else nf
         if r := m(r"/orgs/([^/]+)/teams/([^/]+)/members"):
             return 200, [], J
         if r := m(r"/orgs/([^/]+)/teams/([^/]+)/memberships/([^/]+)"):

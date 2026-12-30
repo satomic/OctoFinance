@@ -82,7 +82,7 @@ class BudgetManagerTests(unittest.TestCase):
         self.assertEqual(client.post("/api/auth/change-password", json={**change, "new_password": password}).json()["code"], "same_password")
         other = self.sign_in("amy", password)
         self.assertEqual(client.post("/api/auth/change-password", json={**change, "new_password": "a-better-password"}).status_code, 200)
-        self.assertEqual(client.get("/api/me/owned-orgs").json()["orgs"], [{"org": "Acme", "enterprise": "ent"}])
+        self.assertEqual(client.get("/api/me/owned-orgs").json()["orgs"], [{"org": "Acme", "enterprise": "ent", "pending_requests": 0}])
         self.assertEqual(other.get("/api/me/owned-orgs").status_code, 401)
         self.assertEqual(self.sign_in("amy", password, expect_ok=False), "invalid_credentials")
 

@@ -1,6 +1,6 @@
 # OctoFinance — Architecture
 
-> Applies to **v2.4.2**.
+> Applies to **v2.5.0**.
 
 ## Backends
 
@@ -144,6 +144,7 @@ OctoFinance/
 │   │   │   ├── auth.py                 # Local login + GitHub OAuth SSO + role helpers
 │   │   │   ├── me.py                   # Personal ("me") data — own usage & budget
 │   │   │   ├── budget_requests.py      # Request → approve → real GitHub budget → audit
+│   │   │   ├── budget_schedules.py     # Scheduled budget changes: admin + org owner API, GitHub access
 │   │   │   ├── chat.py                 # AI chat (SSE streaming)
 │   │   │   ├── sessions.py             # Chat session management
 │   │   │   ├── prompts.py              # Saved chat prompt library
@@ -156,6 +157,7 @@ OctoFinance/
 │   │   │   ├── copilot_engine.py       # Copilot SDK integration, tool registration
 │   │   │   ├── auth_store.py           # Credentials, OAuth config, persisted sessions
 │   │   │   ├── budget_provisioner.py   # Real GitHub budget create/update + budget reads
+│   │   │   ├── budget_schedules.py     # Plans: storage, recurrence, background execution and retries
 │   │   │   ├── github_api.py           # GitHub REST API client
 │   │   │   ├── data_collector.py       # Data collection, merge & atomic caching
 │   │   │   ├── csv_store.py            # CSV merge + shared input/output/cache aggregation

@@ -1,6 +1,6 @@
 # OctoFinance — Feature Details & API Reference
 
-> Applies to **v2.4.2**.
+> Applies to **v2.5.0**.
 
 ## Copilot SDK Agentic AI (Core)
 
@@ -113,7 +113,7 @@ Regular users signing in with GitHub get a portal scoped strictly to themselves:
 
 ## User Requests (applied for real)
 
-Regular users can raise two kinds of request. Both are reviewed by an administrator, and approving applies the change against the real GitHub API.
+Regular users can raise two kinds of request. Administrators review both; budget requests can also be reviewed by whoever manages the budgets of the requester's organization. Approving applies the change against the real GitHub API.
 
 ### Budget requests
 
@@ -121,6 +121,9 @@ Regular users can raise two kinds of request. Both are reviewed by an administra
 |------|-----------|
 | **Submit** | A user files an amount plus an optional org and a justification. GitHub Copilot budgets run on a **single monthly billing cycle**, so there is no period to choose — the amount is the monthly allowance |
 | **Review** | Admins see all requests in **Dashboard → Requests**, filter by status, edit the approved amount inline, and add a comment |
+| **Review by organization** | Enabled organization owners and *Can edit* budget manager accounts see the budget requests of their organizations' members in the **Requests** tab of the organization view. Approving follows the same checks as setting a member budget (live role and membership, organization budget, budget limit); if GitHub does not accept the budget, the request stays pending. *View only* accounts see the requests but cannot decide |
+| **Notify** | A red badge counts the requests waiting: on **Dashboard** and its **Requests** tab for administrators, on **Review requests** in the top bar, the role selector and the **Requests** tab for organization owners and budget managers. It refreshes every minute, on window focus and after each decision |
+| **One decision** | The first decision counts. A second reviewer is told that the request was already reviewed |
 | **Approve** | Creates or updates a real GitHub `budget_scope: "user"`, `ai_credits` budget via `POST`/`PATCH /enterprises/{slug}/settings/billing/budgets`. Enterprises are preferred over organizations because that is where Copilot budgets are administered |
 | **Verify** | The sync result (`created` / `updated` / `failed` / `skipped`) plus budget ID and entity are stored on the request and shown as a badge to both admin and requester |
 | **Recover** | A failed sync can be retried with one click (`/api/budget-requests/resync`). Unticking *"Apply the change to GitHub on approve"* records an approval without touching GitHub |
@@ -142,6 +145,24 @@ An **Approval History** tab renders a flat, newest-first trail of every submissi
 
 Both types require the **data-sync PAT** to carry the `manage_billing:copilot` scope. (This is separate from the Copilot CLI token used for the AI chat, which must be a fine-grained PAT with the **Copilot Requests** account permission.) All records live in `data/budget_requests.json`.
 
+## Scheduled Budget Changes
+
+A plan changes one budget at set times and can put it back automatically, for example $300 for the last days of the month and the original amount again on the 1st.
+
+- **Where**: **Dashboard → Budgets** for administrators (every enterprise budget, plus users without an individual budget yet), and **Settings** in the organization view for organization owners and *Can edit* budget managers (their members, and the organization budget while an administrator allows changing it)
+- **Steps**: up to 12 per plan. Each sets an amount or goes **back to the original amount**, which is the amount found right before the plan first changed the budget. If the user had no individual budget, going back removes the one the plan created
+- **Repeat**: once (starting now or at a set time), every week, or every month (day 1 to 31, the last day, or up to 9 days before it; short months use their last day). An optional last start date ends a repeating plan; a cycle that has begun is always finished
+- **Time zone**: per plan. GitHub counts usage per UTC month, so monthly plans default to UTC. The dialog previews the next changes in the reader's own time zone
+- **One plan per budget**, so two plans cannot restore each other's temporary amounts. The next change is shown beside the amount and in the dialogs that change the budget by hand
+- **Execution**: the backend checks every 20 seconds, without a browser or a sync. After downtime only the latest overdue step runs and earlier ones are listed as missed. A failed step is retried after 1, 5, 15, 30 and then every 60 minutes until the next step is due
+- **Rights**: an owner's plan is checked again on GitHub whenever it raises a budget. If the person lost access or the limit became lower, that step is skipped; lowering or restoring always runs. Plans made by administrators are read-only for owners
+- **Pause, resume, delete**: a resumed plan catches up with the step that should apply by then. Deleting a plan that currently holds a changed amount offers to restore the original one first
+- Every plan keeps the results of its last 50 steps, and every change is in the Audit Log. Stored in `data/budget_schedules.json`
+
+![Scheduling a month-end increase for a member](../images/budget_schedule_dialog_en.png)
+
+![The plan with its next change and history](../images/budget_schedule_list_en.png)
+
 ## Current-Month Switch
 
 A top-bar toggle flips every dashboard between **All Time** and **Current Month**:
@@ -162,7 +183,7 @@ The dashboard is split into eight tabs.
 | **Cost Centers** | Cost centers with members and resources, user → cost center mapping, downloadable and shareable HTML report |
 | **Unassigned Users** | Copilot seat holders not in any active cost center, with bulk assignment |
 | **Enterprise Teams** | Per-team Copilot adoption and cost, expandable member rosters, and seat holders no team covers |
-| **Budgets** | All enterprise budgets by scope, with amount, **consumed**, **remaining** and usage %, live-refreshable from GitHub |
+| **Budgets** | All enterprise budgets by scope, with amount, **consumed**, **remaining** and usage %, live-refreshable from GitHub, plus the [scheduled changes](#scheduled-budget-changes) |
 | **Requests** | Budget request review + approval history (admins only) |
 
 ## Enterprise Teams
@@ -258,7 +279,7 @@ Scheduled syncs run unattended. Before this, a PAT that expired or lost a permis
 
 ## Audit Log
 
-- **Dashboard → Audit Log** (administrators only) records who changed what and when: sign-ins (including failures), sign-out, SSO/PAT/sync/AI chat settings, manual syncs, CSV upload and fetch, report sharing, cost center owners, AI Credit Cap and assignments, org owner access and budget limit, budgets set by owners, budget requests, recommendation decisions, and every write made by an AI Chat tool (tool, arguments, outcome and the signed-in user)
+- **Dashboard → Audit Log** (administrators only) records who changed what and when: sign-ins (including failures), sign-out, SSO/PAT/sync/AI chat settings, manual syncs, CSV upload and fetch, report sharing, cost center owners, AI Credit Cap and assignments, org owner access and budget limit, budgets set by owners, budget requests, scheduled budget changes and their execution, recommendation decisions, and every write made by an AI Chat tool (tool, arguments, outcome and the signed-in user)
 - Each change is shown as one sentence in the UI language, grouped by day, with a category tag and a red **Failed** badge; expand a row for labeled details and the raw entry. Filter by category, user, date range and text
 - Text under secret-looking keys (token, password, secret) is masked before writing. Stored in `data/audit_log.json`
 
@@ -333,12 +354,18 @@ Scheduled syncs run unattended. Before this, a PAT that expired or lost a permis
 | `/api/me/dashboard` | GET | any user | Own seats, activity, AI credits, spend, budget, cost centers. Params: `period`, `date_from`, `date_to`, `live` |
 | `/api/me/budget` | GET | any user | Live budget snapshot + current-month AI cost |
 | `/api/me/cost-centers` | GET | any user | Selectable cost centers, flagged with current/inherited membership |
-| `/api/me/owned-orgs` | GET | any user | Organizations the user owns and an administrator enabled |
+| `/api/me/owned-orgs` | GET | any user | Organizations the user owns and an administrator enabled, each with `pending_requests`; the top-level count lists a member of several organizations once |
 | `/api/me/owned-org` | GET | org owner | Org budget, usage (`scope=billed\|members`, `period`, `date_from`, `date_to`) and member budgets |
 | `/api/me/owned-org/ai-credits.csv` | GET | org owner | Download the AI credit rows of the view (`scope=billed\|members`, `period`, `date_from`, `date_to`). Repeat `org` to combine several organizations |
 | `/api/me/owned-cost-center/ai-credits.csv` | GET | cost center owner | Download the AI credit rows of the view (`period`, `date_from`, `date_to`). Repeat `enterprise` and `cost_center_id` in pairs to combine several cost centers |
 | `/api/me/owned-org/org-budget` | PUT | org owner, budget manager | Change the amount of the org budget, while an administrator allows it |
 | `/api/me/owned-org/user-budget` | PUT | org owner | Create or update a member's individual AI credits budget (re-verified live) |
+| `/api/me/owned-org/budget-requests` | GET | org owner, budget manager | Budget requests of the org's members and whether the user may decide. Param: `org` |
+| `/api/me/owned-org/budget-request-review` | POST | org owner, budget manager | Approve (writes the member budget) or reject: `org`, `request_id`, `decision`, `amount`, `prevent_further_usage`, `comment` |
+| `/api/me/owned-org/budget-schedules` | GET/POST | org owner, budget manager | List or create plans for members (`login`) or the org budget (no `login`) |
+| `/api/me/owned-org/budget-schedules/preview` | POST | org owner, budget manager | Next changes of a plan before saving it |
+| `/api/me/owned-org/budget-schedules/{id}` | PUT/DELETE | org owner, budget manager | Change or delete a plan (`restore=true` puts the budget back first). Param: `org` |
+| `/api/me/owned-org/budget-schedules/{id}/pause` | POST | org owner, budget manager | Pause or resume (`paused`). Param: `org` |
 
 ### Budget requests
 
@@ -346,7 +373,7 @@ Scheduled syncs run unattended. Before this, a PAT that expired or lost a permis
 |----------|--------|--------|-------------|
 | `/api/budget-requests` | GET | any user | Own requests; admins see all. Param: `status` |
 | `/api/budget-requests` | POST | any user | Submit a request (`request_type`: `budget` \| `cost_center`) |
-| `/api/budget-requests/review` | POST | admin | Approve (provisioning the real GitHub budget or cost center move) or reject |
+| `/api/budget-requests/review` | POST | admin | Approve (provisioning the real GitHub budget or cost center move) or reject a pending request; `409` when it was already reviewed |
 | `/api/budget-requests/amount` | POST | admin | Change an approved amount and re-apply to GitHub |
 | `/api/budget-requests/resync` | POST | admin | Retry applying an approved request to GitHub |
 | `/api/budget-requests/audit` | GET | admin | Flat approval audit trail |
@@ -393,6 +420,10 @@ Scheduled syncs run unattended. Before this, a PAT that expired or lost a permis
 | `/api/data/budgets-dashboard` | GET | admin | Budgets with consumed/remaining. Params: `enterprise`, `scope`, `search`, `live`, `period` |
 | `/api/data/budgets/{enterprise}/{budget_id}` | PATCH | admin | Edit an enterprise budget on GitHub (`budget_amount`, `prevent_further_usage`, `will_alert`, `alert_recipients`), then the synced copy; audited as `update_budget` |
 | `/api/data/budgets/{enterprise}/{budget_id}` | DELETE | admin | Delete an enterprise budget on GitHub and from the synced copy; audited as `delete_budget` |
+| `/api/data/budget-schedules` | GET/POST | admin | List the plans of an `enterprise`, or create one for a `budget_id` or a user's `login` |
+| `/api/data/budget-schedules/preview` | POST | admin | Next changes of a plan before saving it |
+| `/api/data/budget-schedules/{id}` | PUT/DELETE | admin | Change or delete a plan (`restore=true` puts the budget back first) |
+| `/api/data/budget-schedules/{id}/pause` | POST | admin | Pause or resume (`paused`) |
 | `/api/data/cost-center-dashboard` | GET | admin | Cost centers, members, user mapping |
 | `/api/data/cost-center-report` | GET | admin | Per-cost-center report payload |
 | `/api/data/cost-center-unassigned-users` | GET | admin | Seat holders with no active cost center |
@@ -448,6 +479,7 @@ PATs and settings are managed through the web UI (**Settings** modal):
 | `data/auth_oauth_states.json` | Short-lived OAuth CSRF states |
 | `data/pats.json` | PATs and app settings |
 | `data/budget_requests.json` | Budget requests + approval history |
+| `data/budget_schedules.json` | Scheduled budget changes with their next step, original amount and history |
 | `data/cc_shares.json` | Cost center share links |
 | `data/audit_log.json` | Audit log: who changed what (admin-only, secrets masked) |
 | `data/org_owner_settings.json` | Per-organization owner budget access and the global budget limit |

@@ -8,8 +8,12 @@ import { useUIState } from "../contexts/UIStateContext";
 import { useBudgetsDashboard, useDatasetSync } from "../hooks/useData";
 import { SortTh } from "./SortTh";
 import { BudgetDeleteModal, BudgetEditModal, BudgetRowMenu } from "./BudgetActions";
+import { ScheduleDialog, type ScheduleTargetOption } from "./ScheduleDialog";
+import { ScheduledChanges } from "./ScheduledChanges";
+import { ScheduleTag } from "./ScheduleNotice";
+import { useBudgetSchedules } from "../hooks/useBudgetSchedules";
 import { useSortableRows } from "../hooks/useSortableRows";
-import type { Budget } from "../types";
+import type { Budget, BudgetSchedule } from "../types";
 
 interface Props {
   refreshKey: number;
@@ -63,6 +67,17 @@ export function BudgetsDashboard({ refreshKey }: Props) {
     setDeleting(null);
     refetch(data?.live ?? false);
   }, [refetch, data?.live]);
+
+  const reloadBudgets = useCallback(() => { refetch(data?.live ?? false); }, [refetch, data?.live]);
+  const schedules = useBudgetSchedules({ enterprise: data?.selected_enterprise || undefined }, refreshKey, reloadBudgets);
+  const [scheduling, setScheduling] = useState<{ budget?: Budget; plan?: BudgetSchedule } | null>(null);
+  const planOf = (budget: Budget) => schedules.schedules.find((plan) => plan.status !== "completed" && (plan.target.type === "user"
+    ? budget.scope === "user" && budget.entity_name.toLowerCase() === plan.target.login?.toLowerCase()
+    : budget.id === plan.target.budget_id));
+  const asTarget = (budget: Budget): ScheduleTargetOption =>
+    ({ key: budget.id, budget_id: budget.id, amount: budget.amount, label: [budget.entity_name, scopeLabel(budget.scope)].filter(Boolean).join(" · ") });
+  const planLabel = (plan: BudgetSchedule) =>
+    plan.target.type === "user" ? `${plan.target.login} · ${scopeLabel("user")}` : [plan.target.name, scopeLabel(plan.target.scope ?? "")].filter(Boolean).join(" · ");
 
   const budgetSorter = useSortableRows<Budget>(data?.budgets ?? [], {
     skus: (b) => b.skus.join(", "),
@@ -255,7 +270,7 @@ export function BudgetsDashboard({ refreshKey }: Props) {
                           : "—"}
                       </div>
                     </td>
-                    <td className="cc-td cc-td-num"><strong>${b.amount.toLocaleString()}</strong></td>
+                    <td className="cc-td cc-td-num"><strong>${b.amount.toLocaleString()}</strong> <ScheduleTag plan={planOf(b)} /></td>
                     <td className="cc-td cc-td-num">
                       {b.consumed_amount != null ? (
                         <span className={b.usage_pct != null && b.usage_pct >= 90 ? "stat-value warning" : undefined}>
@@ -280,7 +295,7 @@ export function BudgetsDashboard({ refreshKey }: Props) {
                         : <span className="dash-badge dash-badge-muted">{t("budgetsDash.off")}</span>}
                     </td>
                     <td className="cc-td row-menu-col">
-                      <BudgetRowMenu budget={b} onEdit={setEditing} onDelete={setDeleting} />
+                      <BudgetRowMenu budget={b} onEdit={setEditing} onSchedule={(budget) => setScheduling({ budget, plan: planOf(budget) })} onDelete={setDeleting} />
                     </td>
                   </tr>
                 ))}
@@ -290,10 +305,30 @@ export function BudgetsDashboard({ refreshKey }: Props) {
         </div>
       </div>
 
+      <ScheduledChanges
+        api={schedules}
+        targetLabel={planLabel}
+        canCreate
+        onCreate={() => setScheduling({})}
+        onEdit={(plan) => setScheduling({ plan, budget: data.budgets.find((budget) => planOf(budget)?.id === plan.id) })}
+      />
+
+      {scheduling && (
+        <ScheduleDialog
+          api={schedules}
+          targets={data.budgets.filter((budget) => scheduling.budget?.id === budget.id || !planOf(budget)).map(asTarget)}
+          initialTarget={scheduling.budget && asTarget(scheduling.budget)}
+          plan={scheduling.plan}
+          allowOtherUser
+          onClose={() => setScheduling(null)}
+          onSaved={() => setScheduling(null)}
+        />
+      )}
       {editing && (
         <BudgetEditModal
           enterprise={data.selected_enterprise}
           budget={editing}
+          plan={planOf(editing)}
           scopeLabel={scopeLabel}
           onClose={() => setEditing(null)}
           onSaved={afterChange}

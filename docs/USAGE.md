@@ -1,6 +1,6 @@
 # OctoFinance Usage Guide
 
-> Applies to **v2.4.2**.
+> Applies to **v2.5.0**.
 
 For the complete role-based walkthrough with shared English light-theme screenshots, see the [English guide](USER_GUIDE_EN.md) or [中文指南](USER_GUIDE_CN.md).
 
@@ -85,7 +85,7 @@ GitHub Copilot budgets run on a single monthly billing cycle, so there is no per
 
 GitHub assigns each user to at most one cost center, so picking a new one moves you out of the current one. If you belong to a cost center because your whole organization or team is attached to it, that membership is listed as **Inherited** and cannot be changed for you individually.
 
-**Tracking** — both types appear in **My Request History** with status (pending / approved / rejected) and a **GitHub Budget** column telling you whether the change actually landed on GitHub. Pending requests can be withdrawn.
+**Tracking** — both types appear in **My Request History** with status (pending / approved / rejected) and a **GitHub Budget** column telling you whether the change actually landed on GitHub. Pending requests can be withdrawn. Budget requests are reviewed by an administrator or by a budget manager or enabled owner of your organization; cost center requests by an administrator.
 
 ---
 
@@ -132,6 +132,38 @@ Organization owners are the GitHub owners (`admin` role) of each organization, r
 ![Org Owners tab with the three budget limit options and the per-organization switch](../images/org_budget_access_en.png)
 
 The owner then picks `Organization owner: <org> (<enterprise>)` in the role selector. The view shows the organization budget and two tabs: **Organization usage** (models, members, Input, Output & Cache; switch between **Billed to this org**, which counts only usage GitHub bills to the org and matches the org budget, and **All usage by members**, which counts everything the org's current members used regardless of which org is billed) and **Settings** (member individual budgets, edited the same way as for cost center owners). Budgets are read-only while the org has no AI credits budget. Before saving, the owner role, the member's org membership, the organization budget and, when it counts, the cost center credit pool are checked again on GitHub. The **Maximum** column shows each member's limit and how it is made up. A member has one individual budget across the enterprise, so other owners or administrators may also change it; the latest save applies.
+
+### Review members' budget requests
+
+Organization owners and budget managers with *Can edit* access see a red number on **Review requests** in the top bar when members of their organizations are waiting for a decision. The role selector shows the count per organization. Select the button to open the **Requests** tab.
+
+![Requests tab of the organization view with the pending badge](../images/org_budget_requests_en.png)
+
+1. Check the reason, the member's current budget and the maximum.
+2. Adjust the amount if needed, add a comment, and keep **Hard** checked to block usage at the limit.
+3. **Approve** saves the budget to GitHub right away. If GitHub refuses it or it is above the budget limit, the request stays pending and the reason is shown. **Reject** changes no budget.
+
+Requests appear in every organization the member belongs to, and administrators see them as well under **Dashboard > Requests**, also with a red number. The first decision counts. Membership comes from the last sync, so someone who has just joined appears after the next one. *View only* accounts can read the requests but get no number and cannot decide. Cost center requests stay with administrators.
+
+### Schedule budget changes
+
+A plan changes a budget at set times and can put it back by itself. Administrators find **Scheduled budget changes** below the table in **Dashboard > Budgets**, or use **⋮ > Schedule change** on a row. Organization owners and budget managers find it under **Settings** in the organization view, or use the ⏱ button beside a member.
+
+**Example: raise a budget until the end of the month.** Keep **Once**, leave the first step at **Now**, and enter the temporary amount. The second step is already filled in: back to the original amount when GitHub starts the next month (1st, 00:00 UTC).
+
+**Example: the same every month.** Choose **Every month**. Set the first step to, say, *4 day(s) before the last day* with the higher amount and the second to *Day 1*, **Back to the original amount**. If those days have already begun, tick **If the current period has already begun, apply it right away**.
+
+![Scheduling a month-end increase for a member](../images/budget_schedule_dialog_en.png)
+
+- **Add step** allows more stages, such as 200, then 300, then back. **Next changes** previews the result in your time zone.
+- The original amount is the one found right before the plan changes the budget, separately in every cycle. A budget changed by hand while a plan is running is still put back at the planned time; the edit dialogs point this out.
+- A member without an individual budget gets one for the planned time; going back removes it again.
+- A budget can have one plan. Edit it to change the steps; steps of a one-time plan that already ran stay as they are.
+- **Pause** stops a plan. After **Resume**, the step that should apply by then runs right away. **Delete** offers to restore the original amount first.
+- Changes run on the server; nobody has to be signed in. If the server was down, the latest overdue step runs after the start. Failures are retried and shown in the plan.
+- Budget limits apply when a plan is saved and again when it raises a budget. If the owner who made it lost access in the meantime, the increase is skipped. Plans made by an administrator are read-only for owners.
+
+![The plan with its next change and history](../images/budget_schedule_list_en.png)
 
 ### Change the organization budget
 
@@ -207,7 +239,7 @@ Budgets are not always managed by someone with a GitHub account, for example an 
 
 **Dashboard > Audit Log** shows who changed what, newest first, grouped by day. Each change is one sentence, such as "As owner of nekoaru, set riley-demo's budget to $150.00", with a category tag (Sign-in, Settings, Data, Cost centers, Org owners, Budget requests, AI) and a red **Failed** badge when the change failed. Click a row for its details; **Raw data** shows the stored entry.
 
-Recorded: sign-ins (including failed ones) and sign-outs, SSO, PAT, sync and AI chat settings, manual syncs and CSV imports, report sharing, cost center owners, AI Credit Cap and assignments, org owner access and the budget limit, budgets set by owners, budget requests, recommendation decisions, and every write made by AI Chat tools. Scheduled and startup syncs are not recorded because no user starts them.
+Recorded: sign-ins (including failed ones) and sign-outs, SSO, PAT, sync and AI chat settings, manual syncs and CSV imports, report sharing, cost center owners, AI Credit Cap and assignments, org owner access and the budget limit, budgets set by owners, budget requests, scheduled budget changes and each time one runs, recommendation decisions, and every write made by AI Chat tools. Scheduled and startup syncs are not recorded because no user starts them.
 
 Filter by category, user, date range or text in the details. Only administrators can open the log, and secrets are never stored.
 

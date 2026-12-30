@@ -1,10 +1,10 @@
 # OctoFinance Complete User Guide
 
-Applies to **v2.4.2**. [简体中文](USER_GUIDE_CN.md)
+Applies to **v2.5.0**. [简体中文](USER_GUIDE_CN.md)
 
 OctoFinance brings GitHub Copilot seats, adoption, AI credits, billing and budgets into one workspace, with an AI assistant for analysis and operational tasks. This guide is organized around the three user roles.
 
-All screenshots use the **English interface and light theme**. Both language editions reuse the same images. A few older screenshots still show an earlier release, so tab counts and control positions may differ slightly from v2.4.2. Screenshots of role views and of tables that would otherwise contain real accounts use illustrative logins such as `alex-demo`; they are not actual users, budgets or grants.
+All screenshots use the **English interface and light theme**. Both language editions reuse the same images. A few older screenshots still show an earlier release, so tab counts and control positions may differ slightly from v2.5.0. Screenshots of role views and of tables that would otherwise contain real accounts use illustrative logins such as `alex-demo`; they are not actual users, budgets or grants.
 
 **Contents**
 
@@ -19,7 +19,7 @@ All screenshots use the **English interface and light theme**. Both language edi
 | Center usage and member details | Yes | Assigned centers only | Own membership and related summaries only |
 | Change AI Credit Cap | Yes, subject to GitHub restrictions | Read-only | No |
 | Set member individual budgets directly | Yes | Eligible members only, with a verified enabled cap | Submit a request instead |
-| Grant ownership, review requests, configure PAT/SSO | Yes | No | No |
+| Grant ownership, review requests, configure PAT/SSO | Yes (enabled organization owners and budget managers also review their members' budget requests, see 2.6) | No | No |
 | Audit log | Yes | No | No |
 
 > **Keep the units separate.** A seat grants access. AI credits measure model consumption. A budget controls monetary spending. The CSV fields `input`, `output`, `cache_read` and `cache_write` are additional usage measures, not interchangeable with credits or dollars. Displayed data depends on permissions, the last sync and imported report coverage; it is not necessarily a live final invoice.
@@ -340,11 +340,15 @@ Each row ends with a **⋮** menu: **Edit** changes the amount, hard limit, aler
 
 AI tools support creation, updates, deletion and batch individual budgets; individual budgets can also be provisioned through request approvals. Specify scope, target, amount and hard limit. Updating an existing budget does not directly change its scope; evaluate overlapping rules before changing scope through new budgets.
 
+**Scheduled budget changes**, below the table, change a budget at set times: once, every week or every month, with any number of steps up to 12, and back to the original amount if wanted. A typical use is raising a budget while many credits are left at the end of the month and restoring it on the 1st. Start with **New plan** or **⋮ > Schedule change**. The next change appears beside the amount, each plan lists what already ran, and plans can be paused, edited or deleted (with the option to restore the original amount first). The server runs them even when nobody is signed in and retries failures.
+
+![Scheduling a month-end increase](../images/budget_schedule_dialog_en.png)
+
 Copilot budgets use monthly cycles and dollar amounts. A hard limit blocks further applicable use at the limit; a soft limit is not equivalent to blocking. Personal budgets, included credits and center Cap settings do not replace one another.
 
 ### 1.15 Requests: Review and Provisioning
 
-Review contains budget and cost center requests. History records submissions, decisions, amount changes and retries.
+A red number on **Dashboard** and on the **Requests** tab shows how many requests are waiting. Budget requests may also be decided by the owners or budget managers of the member's organization; the first decision counts. Review contains budget and cost center requests. History records submissions, decisions, amount changes and retries.
 
 ![English light-theme Requests review tab with request KPIs, the approval controls and the request table](../images/requests_review_en.png)
 
@@ -506,6 +510,14 @@ If you manage more than one organization, a dialog asks which ones to include. T
 
 ![Member budget confirmation with the organization budget limit](../images/budget_limit_editor_en.png)
 
+A red number on **Review requests** in the top bar shows how many budget requests of your members are waiting; the role selector shows it per organization. The **Requests** tab lists them with the current budget and maximum. **Approve** saves the budget to GitHub under the same checks as a direct change; a refused change leaves the request pending.
+
+![Requests tab of the organization view](../images/org_budget_requests_en.png)
+
+Under **Settings**, the ⏱ button beside a member and the section **Scheduled budget changes** set up changes for later, for example a higher budget for the last days of every month that goes back on the 1st (see 1.14). The budget limit applies when saving and again when a plan raises a budget. Plans made by an administrator can only be viewed.
+
+![A plan with its next change and history](../images/budget_schedule_list_en.png)
+
 An administrator can also turn on **May change the org budget** per organization (off by default). Owners and budget managers with *Can edit* access then see **Edit organization budget** and can change its amount. As this budget can be the limit for member budgets, it lets them raise that limit too.
 
 ![Edit organization budget dialog](../images/org_budget_edit_en.png)
@@ -516,7 +528,7 @@ An assistant or finance colleague can manage budgets without a GitHub account. T
 
 ![Budget manager accounts in the Org Owners tab](../images/budget_manager_accounts_en.png)
 
-The person signs in with username and password and sees only the assigned scopes, in the same views as owners. The rules in 2.4 and 2.6 apply unchanged; the organization budget itself can only be changed if an administrator turns on **May change the org budget** for that organization. Changing assignments takes effect immediately; disabling, deleting or resetting the password signs the account out. The Audit Log shows the account as `local:<username>`.
+The person signs in with username and password and sees only the assigned scopes, in the same views as owners. The rules in 2.4 and 2.6 apply unchanged, including reviewing budget requests and scheduling changes with **Can edit** access; the organization budget itself can only be changed if an administrator turns on **May change the org budget** for that organization. Changing assignments takes effect immediately; disabling, deleting or resetting the password signs the account out. The Audit Log shows the account as `local:<username>`.
 
 ![View of a budget manager without a GitHub account](../images/budget_manager_view_en.png)
 
@@ -580,7 +592,7 @@ The new request in the screenshot has not been submitted. History entries are il
 
 The amount is the requested budget level, not an automatic increment. To move from 50 to 100, clearly request a target of 100 rather than assuming a request for 50 is added. Budgets follow a monthly cycle, not arbitrary start/end dates.
 
-Submission creates a request only. An administrator can approve a different amount, reject it or encounter provisioning failure. Do not submit repeated identical requests instead of checking status.
+Submission creates a request only. An administrator or a budget manager of your organization can approve a different amount, reject it or encounter provisioning failure. Do not submit repeated identical requests instead of checking status.
 
 ### 3.6 Requesting a Cost Center Change
 

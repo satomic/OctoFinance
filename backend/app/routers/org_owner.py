@@ -33,6 +33,13 @@ from ..services.org_owners import (
     set_org_enabled,
 )
 from ..services.report_generator import _build_ai_usage_section, _build_usage_section
+from .budget_requests import (
+    STATUS_PENDING,
+    ReviewRefused,
+    member_budget_requests,
+    record_review,
+    review_claim,
+)
 from .cost_center_owner import (
     current_user,
     individual_credit_budgets,
@@ -70,6 +77,16 @@ class OrgOwnerUserBudget(BaseModel):
     login: str = Field(min_length=1)
     amount: float = Field(gt=0, multiple_of=0.01, allow_inf_nan=False)
     prevent_further_usage: bool = True
+
+
+class OrgBudgetRequestReview(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    org: str = Field(min_length=1)
+    request_id: str = Field(min_length=1)
+    decision: Literal["approve", "reject"]
+    amount: float | None = Field(default=None, gt=0, multiple_of=0.01, allow_inf_nan=False)
+    prevent_further_usage: bool = True
+    comment: str = Field(default="", max_length=1000)
 
 
 def _code(status: int, code: str, **extra) -> HTTPException:
@@ -168,10 +185,93 @@ async def _live_membership(org: str, login: str) -> dict | None:
 async def verify_org_budget_write(request: Request, org: str, login: str) -> tuple[dict, dict]:
     """The editor's role and the target's membership, both checked live on GitHub."""
     user, entry = await verify_org_editor(request, org)
-    target = await _live_membership(entry["org"], login)
+    await verify_org_member(entry["org"], login)
+    return user, entry
+
+
+async def verify_org_member(org: str, login: str) -> None:
+    target = await _live_membership(org, login)
     if not target or target.get("state") != "active":
         raise _code(403, "org_member_only")
-    return user, entry
+
+
+async def checked_member_budget(entry: dict, login: str, amount: float) -> dict | None:
+    """The member's current individual budget (None without one), once ``amount`` is within the limit."""
+    org, enterprise = entry["org"], entry["enterprise"]
+    budgets = await _live_budgets(enterprise)
+    matched_org_budgets = org_budgets(budgets, org)
+    if not matched_org_budgets:
+        raise _code(403, "org_budget_missing")
+    limit_mode = load_settings()["member_budget_limit"]
+    center = None
+    if limit_mode == LIMIT_ORG_AND_POOL:
+        center = billing_cost_center(_cached_centers(enterprise), login)
+        if center:
+            try:
+                center = {"name": center.get("name"), **await live_center(enterprise, str(center.get("id")))}
+            except HTTPException:
+                raise _code(503, "pool_unverified") from None
+            if center.get("state", "active") != "active":
+                center = None
+    limit = member_budget_limit(limit_mode, org_budget_limit(matched_org_budgets), center)
+    if limit and amount > limit["amount"]:
+        raise _code(400, "exceeds_budget_limit", limit=limit)
+    return member_budget(budgets, login)
+
+
+def member_budget(budgets: list[dict], login: str) -> dict | None:
+    matches = individual_credit_budgets(budgets, login)
+    if len(matches) > 1 or (matches and not matches[0].get("id")):
+        raise _code(409, "budget_ambiguous")
+    return matches[0] if matches else None
+
+
+async def write_member_budget(enterprise: str, login: str, amount: float, current: dict | None,
+                              prevent_further_usage: bool | None = None) -> tuple[str, str | None]:
+    """Update ``current`` or create the budget on GitHub. Returns what happened and the budget ID.
+
+    Without ``prevent_further_usage`` an existing budget keeps its hard limit setting.
+    """
+    api = api_manager.get_api_for_enterprise(enterprise)
+    if api is None:
+        raise _code(503, "budgets_unavailable")
+    fields: dict = {"budget_amount": amount}
+    if prevent_further_usage is not None or not current:
+        fields["prevent_further_usage"] = prevent_further_usage is not False
+    try:
+        if current:
+            result = await api.update_budget(
+                entity_type="enterprise", entity_name=enterprise,
+                budget_id=current["id"], budget_data=fields,
+            )
+        else:
+            result = await api.create_budget(
+                entity_type="enterprise", entity_name=enterprise,
+                budget_data={
+                    **fields, "budget_type": BUDGET_TYPE, "budget_product_sku": AI_CREDITS_SKU,
+                    "budget_scope": SCOPE_USER, "budget_entity_name": login, "user": login,
+                    "consumed_amount": 0, "budget_alerting": {"will_alert": False, "alert_recipients": []},
+                },
+            )
+        if not isinstance(result, dict) or result.get("error"):
+            raise ValueError("Budget write failed")
+    except Exception:
+        raise _code(502, "budget_write_failed") from None
+    if current:
+        return "updated", current["id"]
+    return "created", (result.get("budget") or result).get("id")
+
+
+async def editable_org_budget(entry: dict) -> dict:
+    """The org's single AI credits budget, when an administrator allows changing it."""
+    matches = org_budgets(await _live_budgets(entry["enterprise"]), entry["org"])
+    if not matches:
+        raise _code(403, "org_budget_missing")
+    if len(matches) > 1 or not matches[0].get("id"):
+        raise _code(409, "org_budget_ambiguous")
+    if not org_budget_editable(entry["org"]):
+        raise _code(403, "org_budget_admin_only")
+    return matches[0]
 
 
 def in_org_scope(record: dict, enterprise: str, org: str, start: str, end: str,
@@ -280,8 +380,62 @@ async def update_org_budget_limit(params: OrgBudgetLimitSetting, request: Reques
 
 @router.get("/me/owned-orgs")
 async def my_owned_orgs(request: Request):
+    """The orgs with their pending budget requests; the total counts a member of several orgs once."""
     user = current_user(request)
-    return {"orgs": orgs_of(user)}
+    orgs = []
+    pending = set()
+    for entry in orgs_of(user):
+        ids = set() if is_view_only(user) else {
+            item["id"] for item in _org_requests(entry["org"]) if item.get("status") == STATUS_PENDING
+        }
+        pending |= ids
+        orgs.append({**entry, "pending_requests": len(ids)})
+    return {"orgs": orgs, "pending_requests": len(pending)}
+
+
+def _org_requests(org: str) -> list[dict]:
+    """Budget requests of the org's synced members."""
+    return member_budget_requests(_member_logins(org_snapshot(org) or {}))
+
+
+@router.get("/me/owned-org/budget-requests")
+async def org_budget_requests(request: Request, org: str):
+    user, entry = require_org_owner(request, org)
+    return {"requests": _org_requests(entry["org"]), "can_review": not is_view_only(user)}
+
+
+@router.post("/me/owned-org/budget-request-review")
+async def review_org_budget_request(params: OrgBudgetRequestReview, request: Request):
+    """Approve or reject a member's budget request, under the same checks as setting the budget directly.
+
+    A budget that cannot be written leaves the request pending.
+    """
+    user, entry = await verify_org_editor(request, params.org)
+    org = entry["org"]
+    if not any(item["id"] == params.request_id for item in _org_requests(org)):
+        raise _code(404, "request_not_found")
+    approved = params.decision == "approve"
+    amount = github_result = None
+    try:
+        with review_claim(params.request_id) as target:
+            if approved:
+                login = target["user_login"].lower()
+                amount = params.amount or float(target.get("requested_amount") or 0)
+                await verify_org_member(org, login)
+                current = await checked_member_budget(entry, login, amount)
+                require_org_owner(request, org)
+                status, budget_id = await write_member_budget(
+                    entry["enterprise"], login, amount, current, params.prevent_further_usage)
+                github_result = {
+                    "status": status, "entity_type": "enterprise", "entity_name": entry["enterprise"],
+                    "budget_id": budget_id, "amount": amount, "scope": SCOPE_USER,
+                    "synced_at": datetime.now(timezone.utc).isoformat(),
+                }
+            reviewed = record_review(params.request_id, user["login"], approved, params.comment.strip(),
+                                     amount=amount, github_result=github_result, org=org)
+    except ReviewRefused as refused:
+        raise _code(404 if refused.code == "request_not_found" else 409, refused.code) from None
+    return {"ok": True, "request": reviewed}
 
 
 @router.get("/me/owned-org")
@@ -355,18 +509,12 @@ async def save_org_budget(params: OrgBudgetUpdate, request: Request):
     """Change the amount of the org's existing AI credits budget, when an administrator allows it."""
     user, entry = await verify_org_editor(request, params.org)
     org, enterprise = entry["org"], entry["enterprise"]
-    matches = org_budgets(await _live_budgets(enterprise), org)
-    if not matches:
-        raise _code(403, "org_budget_missing")
-    if len(matches) > 1 or not matches[0].get("id"):
-        raise _code(409, "org_budget_ambiguous")
+    current = await editable_org_budget(entry)
     require_org_owner(request, org)
-    if not org_budget_editable(org):
-        raise _code(403, "org_budget_admin_only")
     api = api_manager.get_api_for_enterprise(enterprise)
     if api is None:
         raise _code(503, "budgets_unavailable")
-    budget_id = str(matches[0]["id"])
+    budget_id = str(current["id"])
     try:
         result = await api.update_budget("enterprise", enterprise, budget_id, {"budget_amount": params.amount})
         if not isinstance(result, dict) or result.get("error"):
@@ -380,7 +528,7 @@ async def save_org_budget(params: OrgBudgetUpdate, request: Request):
     _append_audit_log({
         "timestamp": datetime.now(timezone.utc).isoformat(), "action": "owner_set_org_budget",
         "actor": user["login"], "org": org, "enterprise": enterprise, "amount": params.amount,
-        "previous_amount": matches[0].get("budget_amount"), "budget_id": budget_id,
+        "previous_amount": current.get("budget_amount"), "budget_id": budget_id,
     })
     return {"ok": True}
 
@@ -418,56 +566,13 @@ async def save_org_owner_user_budget(params: OrgOwnerUserBudget, request: Reques
     login = params.login.strip().lower()
     user, entry = await verify_org_budget_write(request, params.org, login)
     org, enterprise = entry["org"], entry["enterprise"]
-    budgets = await _live_budgets(enterprise)
-    matched_org_budgets = org_budgets(budgets, org)
-    if not matched_org_budgets:
-        raise _code(403, "org_budget_missing")
-    limit_mode = load_settings()["member_budget_limit"]
-    center = None
-    if limit_mode == LIMIT_ORG_AND_POOL:
-        center = billing_cost_center(_cached_centers(enterprise), login)
-        if center:
-            try:
-                center = {"name": center.get("name"), **await live_center(enterprise, str(center.get("id")))}
-            except HTTPException:
-                raise _code(503, "pool_unverified") from None
-            if center.get("state", "active") != "active":
-                center = None
-    limit = member_budget_limit(limit_mode, org_budget_limit(matched_org_budgets), center)
-    if limit and params.amount > limit["amount"]:
-        raise _code(400, "exceeds_budget_limit", limit=limit)
-    matches = individual_credit_budgets(budgets, login)
-    if len(matches) > 1 or (matches and not matches[0].get("id")):
-        raise _code(409, "budget_ambiguous")
+    current = await checked_member_budget(entry, login, params.amount)
     require_org_owner(request, org)
-    api = api_manager.get_api_for_enterprise(enterprise)
-    if api is None:
-        raise _code(503, "budgets_unavailable")
-    fields = {"budget_amount": params.amount, "prevent_further_usage": params.prevent_further_usage}
-    try:
-        if matches:
-            result = await api.update_budget(
-                entity_type="enterprise", entity_name=enterprise,
-                budget_id=matches[0]["id"], budget_data=fields,
-            )
-        else:
-            result = await api.create_budget(
-                entity_type="enterprise", entity_name=enterprise,
-                budget_data={
-                    **fields, "budget_type": BUDGET_TYPE, "budget_product_sku": AI_CREDITS_SKU,
-                    "budget_scope": SCOPE_USER, "budget_entity_name": login, "user": login,
-                    "consumed_amount": 0, "budget_alerting": {"will_alert": False, "alert_recipients": []},
-                },
-            )
-        if not isinstance(result, dict) or result.get("error"):
-            raise ValueError("Budget write failed")
-    except Exception:
-        raise _code(502, "budget_write_failed") from None
-    action = "updated" if matches else "created"
+    action, budget_id = await write_member_budget(enterprise, login, params.amount, current, params.prevent_further_usage)
     _append_audit_log({
         "timestamp": datetime.now(timezone.utc).isoformat(), "action": "org_owner_set_individual_budget",
         "actor": user["login"], "org": org, "enterprise": enterprise, "login": login,
         "amount": params.amount, "prevent_further_usage": params.prevent_further_usage, "result": action,
-        "budget_id": matches[0]["id"] if matches else (result.get("budget") or result).get("id"),
+        "budget_id": budget_id,
     })
     return {"ok": True, "status": action}

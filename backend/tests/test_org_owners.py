@@ -83,7 +83,7 @@ class OrgOwnerAPITests(unittest.TestCase):
     def test_owner_role_needs_enablement_and_cached_admin(self):
         self.assertEqual(self.client.get("/api/me/owned-orgs").json()["orgs"], [])
         self.enable()
-        self.assertEqual(self.client.get("/api/me/owned-orgs").json()["orgs"], [{"org": "Acme", "enterprise": "ent"}])
+        self.assertEqual(self.client.get("/api/me/owned-orgs").json()["orgs"], [{"org": "Acme", "enterprise": "ent", "pending_requests": 0}])
         self.user = {"login": "bob", "is_admin": False}
         self.assertEqual(self.client.get("/api/me/owned-orgs").json()["orgs"], [])
         self.assertEqual(self.client.get("/api/me/owned-org?org=Acme").status_code, 403)

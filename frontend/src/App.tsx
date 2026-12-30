@@ -4,6 +4,7 @@ import { I18nProvider, useI18n } from "./contexts/I18nContext";
 import { UIStateProvider, useUIState } from "./contexts/UIStateContext";
 import { useChat } from "./hooks/useChat";
 import { useSessions } from "./hooks/useSessions";
+import { usePendingRequestCount } from "./hooks/usePendingRequests";
 import { useSyncStream } from "./hooks/useSyncStream";
 import { SyncAlertBanner } from "./components/SyncAlertBanner";
 import { ChatInterface } from "./components/ChatInterface";
@@ -124,6 +125,7 @@ function AppLayout({ user, onLogout }: { user: AuthUser | null; onLogout: () => 
   // Connect to sync SSE stream — push sync logs into console, track syncing state
   const { syncing, syncHealth, setOnSyncComplete } = useSyncStream(chat.addConsoleLog);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const pendingRequests = usePendingRequestCount();
 
   // When sync completes, refresh sidebar data
   useEffect(() => {
@@ -387,6 +389,7 @@ function AppLayout({ user, onLogout }: { user: AuthUser | null; onLogout: () => 
         settingsOpen={settingsOpen}
         onSettingsOpenChange={setSettingsOpen}
         refreshKey={refreshKey}
+        pendingRequests={pendingRequests}
       />
       <SyncAlertBanner
         health={syncHealth}
@@ -440,7 +443,7 @@ function AppLayout({ user, onLogout }: { user: AuthUser | null; onLogout: () => 
               clearMessages={chat.clearMessages}
             />
           ) : (
-            <UnifiedDashboard refreshKey={refreshKey} />
+            <UnifiedDashboard refreshKey={refreshKey} pendingRequests={pendingRequests} />
           )}
           {consoleOpen && (
             <ConsolePanel

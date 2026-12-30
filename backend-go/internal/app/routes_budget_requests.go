@@ -15,7 +15,9 @@ import (
 
 // User request workflow (Python routers/budget_requests.py): regular users
 // submit budget / cost center requests; administrators approve or reject,
-// applying the change against the real GitHub API.
+// applying the change against the real GitHub API. Budget requests can also be
+// reviewed by whoever manages the budgets of an organization the requester
+// belongs to (routes_org_owner.go).
 
 const (
 	brTypeBudget     = "budget"
@@ -71,6 +73,97 @@ func brFind(requests []jx.M, id string) jx.M {
 		}
 	}
 	return nil
+}
+
+const (
+	brNotFoundCode = "request_not_found"
+	brReviewedCode = "request_reviewed"
+)
+
+// brInReview holds the requests a reviewer is deciding right now (guarded by BudgetRequestsMu).
+var brInReview = jx.StrSet{}
+
+// brClaimReview reserves a pending request, so two reviewers cannot both write a
+// budget for it. The code is "" on success; then call brReleaseReview.
+func brClaimReview(id string) (jx.M, string) {
+	BudgetRequestsMu.Lock()
+	defer BudgetRequestsMu.Unlock()
+	target := brFind(LoadBudgetRequests(), id)
+	if target == nil {
+		return nil, brNotFoundCode
+	}
+	if target["status"] != brStatusPending || brInReview.Has(id) {
+		return nil, brReviewedCode
+	}
+	brInReview.Add(id)
+	return target, ""
+}
+
+func brReleaseReview(id string) {
+	BudgetRequestsMu.Lock()
+	defer BudgetRequestsMu.Unlock()
+	delete(brInReview, id)
+}
+
+// brRecordReview stores a decision; org is set when the reviewer acted for that
+// organization. Returns nil when the request no longer exists.
+func brRecordReview(id, reviewer string, approved bool, comment string, amount any, githubResult, ccResult jx.M, org string) jx.M {
+	BudgetRequestsMu.Lock()
+	requests := LoadBudgetRequests()
+	target := brFind(requests, id)
+	if target == nil {
+		BudgetRequestsMu.Unlock()
+		return nil
+	}
+	action := brStatusApproved
+	switch {
+	case !approved:
+		action = brStatusRejected
+		target["approved_amount"] = nil
+	case jx.GetOr(target, "request_type", brTypeBudget) == brTypeCostCenter:
+		target["cost_center_result"] = ccResult
+	default:
+		target["approved_amount"] = amount
+		target["github_budget"] = githubResult
+	}
+	applied := githubResult
+	if len(applied) == 0 {
+		applied = ccResult
+	}
+	target["status"] = action
+	target["reviewed_by"] = reviewer
+	target["reviewed_at"] = jx.NowISO()
+	target["review_comment"] = comment
+	target["updated_at"] = jx.NowISO()
+	event := jx.M{
+		"action":               action,
+		"by":                   reviewer,
+		"at":                   jx.NowISO(),
+		"amount":               target["approved_amount"],
+		"comment":              comment,
+		"github_budget_status": jx.Get(applied, "status"),
+		"github_budget_error":  jx.Get(applied, "error"),
+	}
+	if org != "" {
+		event["org"] = org
+	}
+	brAppendHistory(target, event)
+	SaveBudgetRequests(requests)
+	BudgetRequestsMu.Unlock()
+	brAuditEvent(target)
+	return target
+}
+
+// brMemberBudgetRequests lists the budget requests of these lowercase logins, newest first.
+func brMemberBudgetRequests(members jx.StrSet) []jx.M {
+	out := []jx.M{}
+	for _, r := range LoadBudgetRequests() {
+		if jx.GetOr(r, "request_type", brTypeBudget) == brTypeBudget && members.Has(strings.ToLower(jx.Str(r["user_login"]))) {
+			out = append(out, r)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return jx.Str(out[i]["created_at"]) > jx.Str(out[j]["created_at"]) })
+	return out
 }
 
 func brAppendHistory(target jx.M, event jx.M) {
@@ -391,9 +484,14 @@ func brReview(c *Ctx) any {
 	if decision != "approve" && decision != "reject" {
 		return jx.M{"error": "decision must be 'approve' or 'reject'"}
 	}
-	target := brFind(LoadBudgetRequests(), requestID)
-	if target == nil {
+	target, refused := brClaimReview(requestID)
+	switch refused {
+	case "":
+		defer brReleaseReview(requestID)
+	case brNotFoundCode:
 		return brNotFound()
+	default:
+		return JSONStatus(409, jx.M{"error": "This request was already reviewed by someone else."})
 	}
 
 	var githubResult, ccResult jx.M
@@ -431,49 +529,11 @@ func brReview(c *Ctx) any {
 		}
 	}
 
-	BudgetRequestsMu.Lock()
-	requests := LoadBudgetRequests()
-	target = brFind(requests, requestID)
+	target = brRecordReview(requestID, jx.Str(jx.GetOr(c.User, "login", "")), decision == "approve", comment,
+		approvedAmount, githubResult, ccResult, "")
 	if target == nil {
-		BudgetRequestsMu.Unlock()
 		return brNotFound()
 	}
-	if decision == "approve" {
-		target["status"] = brStatusApproved
-		if isCC {
-			target["cost_center_result"] = ccResult
-		} else {
-			target["approved_amount"] = approvedAmount
-			target["github_budget"] = githubResult
-		}
-	} else {
-		target["status"] = brStatusRejected
-		target["approved_amount"] = nil
-	}
-	applied := githubResult
-	if len(applied) == 0 {
-		applied = ccResult
-	}
-	action := brStatusRejected
-	if decision == "approve" {
-		action = brStatusApproved
-	}
-	target["reviewed_by"] = jx.GetOr(c.User, "login", "")
-	target["reviewed_at"] = jx.NowISO()
-	target["review_comment"] = comment
-	target["updated_at"] = jx.NowISO()
-	brAppendHistory(target, jx.M{
-		"action":               action,
-		"by":                   jx.GetOr(c.User, "login", ""),
-		"at":                   jx.NowISO(),
-		"amount":               target["approved_amount"],
-		"comment":              comment,
-		"github_budget_status": jx.Get(applied, "status"),
-		"github_budget_error":  jx.Get(applied, "error"),
-	})
-	SaveBudgetRequests(requests)
-	BudgetRequestsMu.Unlock()
-	brAuditEvent(target)
 
 	if len(githubResult) > 0 && githubResult["status"] == "failed" {
 		return jx.M{
@@ -685,6 +745,9 @@ func brDelete(c *Ctx) any {
 			return JSONStatus(400, jx.M{"error": "Only pending requests can be withdrawn"})
 		}
 	}
+	if brInReview.Has(requestID) {
+		return JSONStatus(409, jx.M{"error": "This request is being reviewed right now."})
+	}
 	kept := []jx.M{}
 	for _, r := range requests {
 		if v, ok := r["id"].(string); ok && v == requestID {
@@ -719,10 +782,14 @@ func brAuditEvent(target jx.M) {
 	if s := jx.Str(event["comment"]); s != "" {
 		comment = s
 	}
-	AuditRecord("budget_request_"+action, jx.Str(event["by"]), jx.M{
+	details := jx.M{
 		"request_id": jx.GetOr(target, "id", ""), "request_type": jx.GetOr(target, "request_type", brTypeBudget),
 		"user_login": jx.GetOr(target, "user_login", ""), "amount": event["amount"],
 		"cost_center_plan": target["cost_center_plan"], "comment": comment,
 		"github_status": event["github_budget_status"], "github_error": event["github_budget_error"],
-	})
+	}
+	if org := jx.Str(event["org"]); org != "" {
+		details["org"] = org
+	}
+	AuditRecord("budget_request_"+action, jx.Str(event["by"]), details)
 }

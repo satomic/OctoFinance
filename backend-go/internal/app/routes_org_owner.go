@@ -29,6 +29,8 @@ func registerOrgOwnerRoutes(r *Router) {
 	r.Handle("GET /api/me/owned-org", orgoDashboard)
 	r.Handle("GET /api/me/owned-org/ai-credits.csv", orgoDownloadAICredits)
 	r.Handle("PUT /api/me/owned-org/user-budget", orgoSaveUserBudget)
+	r.Handle("GET /api/me/owned-org/budget-requests", orgoBudgetRequests)
+	r.Handle("POST /api/me/owned-org/budget-request-review", orgoReviewBudgetRequest)
 	r.Handle("PUT /api/me/owned-org/org-budget", orgoSaveOrgBudget)
 }
 
@@ -454,14 +456,117 @@ func orgoVerifyBudgetWrite(c *Ctx, org, login string) (jx.M, jx.M, *ccoHTTPError
 	if herr != nil {
 		return nil, nil, herr
 	}
-	target, herr := orgoLiveMembership(c.R.Context(), jx.Str(entry["org"]), login)
-	if herr != nil {
+	if herr := orgoVerifyMember(c.R.Context(), jx.Str(entry["org"]), login); herr != nil {
 		return nil, nil, herr
 	}
-	if target == nil || target["state"] != "active" {
-		return nil, nil, orgoCode(403, "org_member_only")
-	}
 	return user, entry, nil
+}
+
+func orgoVerifyMember(ctx context.Context, org, login string) *ccoHTTPError {
+	target, herr := orgoLiveMembership(ctx, org, login)
+	if herr != nil {
+		return herr
+	}
+	if target == nil || target["state"] != "active" {
+		return orgoCode(403, "org_member_only")
+	}
+	return nil
+}
+
+// orgoCheckedMemberBudget returns the member's current individual budget (nil
+// without one), once amount is within the limit.
+func orgoCheckedMemberBudget(ctx context.Context, entry jx.M, login string, amount float64) (jx.M, *ccoHTTPError) {
+	org, enterprise := jx.Str(entry["org"]), jx.Str(entry["enterprise"])
+	budgets, herr := orgoLiveBudgets(ctx, enterprise)
+	if herr != nil {
+		return nil, herr
+	}
+	matched := OrgBudgets(budgets, org)
+	if len(matched) == 0 {
+		return nil, orgoCode(403, "org_budget_missing")
+	}
+	limitMode := jx.Str(LoadOrgOwnerSettings()["member_budget_limit"])
+	var center jx.M
+	if limitMode == LimitOrgAndPool {
+		if center = BillingCostCenter(orgoCachedCenters(enterprise), login); center != nil {
+			latest, herr := ccoLiveCenter(ctx, enterprise, jx.Str(center["id"]))
+			if herr != nil {
+				return nil, orgoCode(503, "pool_unverified")
+			}
+			center = jx.Merge(jx.M{"name": center["name"]}, latest)
+			if jx.GetOr(center, "state", "active") != "active" {
+				center = nil
+			}
+		}
+	}
+	if limit := MemberBudgetLimit(limitMode, OrgBudgetLimit(matched), center); limit != nil && amount > limit["amount"].(float64) {
+		return nil, orgoCode(400, "exceeds_budget_limit", "limit", limit)
+	}
+	return orgoMemberBudget(budgets, login)
+}
+
+func orgoMemberBudget(budgets []jx.M, login string) (jx.M, *ccoHTTPError) {
+	matches := ccoIndividualCreditBudgets(budgets, login)
+	if len(matches) > 1 || (len(matches) == 1 && !jx.Truthy(matches[0]["id"])) {
+		return nil, orgoCode(409, "budget_ambiguous")
+	}
+	if len(matches) == 0 {
+		return nil, nil
+	}
+	return matches[0], nil
+}
+
+// orgoWriteMemberBudget updates current or creates the budget on GitHub, and
+// returns what happened and the budget ID. With a nil prevent an existing
+// budget keeps its hard limit setting.
+func orgoWriteMemberBudget(ctx context.Context, enterprise, login string, amount float64, current jx.M, prevent *bool) (string, any, *ccoHTTPError) {
+	api := APIs.APIForEnterprise(enterprise)
+	if api == nil {
+		return "", nil, orgoCode(503, "budgets_unavailable")
+	}
+	fields := jx.M{"budget_amount": amount}
+	if prevent != nil || current == nil {
+		fields["prevent_further_usage"] = prevent == nil || *prevent
+	}
+	var result jx.M
+	if current != nil {
+		result = api.UpdateBudget(ctx, "enterprise", enterprise, jx.Str(current["id"]), fields)
+	} else {
+		result = api.CreateBudget(ctx, "enterprise", enterprise, jx.Merge(fields, jx.M{
+			"budget_type": BudgetType, "budget_product_sku": AICreditsSKU,
+			"budget_scope": ScopeUser, "budget_entity_name": login, "user": login,
+			"consumed_amount": 0, "budget_alerting": jx.M{"will_alert": false, "alert_recipients": jx.L{}},
+		}))
+	}
+	if result == nil || jx.Truthy(result["error"]) {
+		return "", nil, orgoCode(502, "budget_write_failed")
+	}
+	if current != nil {
+		return "updated", current["id"], nil
+	}
+	if created := result["budget"]; jx.Truthy(created) {
+		result = jx.Map(created)
+	}
+	return "created", jx.Get(result, "id"), nil
+}
+
+// orgoEditableOrgBudget returns the org's single AI credits budget, when an administrator allows changing it.
+func orgoEditableOrgBudget(ctx context.Context, entry jx.M) (jx.M, *ccoHTTPError) {
+	budgets, herr := orgoLiveBudgets(ctx, jx.Str(entry["enterprise"]))
+	if herr != nil {
+		return nil, herr
+	}
+	matches := OrgBudgets(budgets, jx.Str(entry["org"]))
+	if len(matches) == 0 {
+		return nil, orgoCode(403, "org_budget_missing")
+	}
+	if len(matches) > 1 || !jx.Truthy(matches[0]["id"]) {
+		return nil, orgoCode(409, "org_budget_ambiguous")
+	}
+	if !orgBudgetEditable(jx.Str(entry["org"])) {
+		return nil, orgoCode(403, "org_budget_admin_only")
+	}
+	return matches[0], nil
 }
 
 // orgoInScope reports whether a record is billed to org, or, given members, belongs to one of those users.
@@ -629,12 +734,129 @@ func orgoUpdateLimit(c *Ctx) any {
 // Org owner endpoints
 // ---------------------------------------------------------------------------
 
+// orgoMyOrgs lists the orgs with their pending budget requests; the total counts
+// a member of several orgs once.
 func orgoMyOrgs(c *Ctx) any {
 	user, herr := ccoCurrentUser(c, false)
 	if herr != nil {
 		return herr.resp()
 	}
-	return jx.M{"orgs": OrgsOf(user)}
+	orgs := []jx.M{}
+	pending := jx.StrSet{}
+	for _, entry := range OrgsOf(user) {
+		count := 0
+		if !isViewOnly(user) {
+			for _, r := range orgoMemberRequests(jx.Str(entry["org"])) {
+				if r["status"] == brStatusPending {
+					count++
+					pending.Add(jx.Str(r["id"]))
+				}
+			}
+		}
+		orgs = append(orgs, jx.Merge(entry, jx.M{"pending_requests": count}))
+	}
+	return jx.M{"orgs": orgs, "pending_requests": len(pending)}
+}
+
+// orgoMemberRequests lists the budget requests of the org's synced members.
+func orgoMemberRequests(org string) []jx.M {
+	return brMemberBudgetRequests(orgoMemberLogins(OrgSnapshot(org)))
+}
+
+func orgoBudgetRequests(c *Ctx) any {
+	q := &ccoQuery{c: c}
+	rawOrg := q.required("org")
+	if r := q.result(); r != nil {
+		return r
+	}
+	user, entry, herr := orgoRequireOwner(c, rawOrg)
+	if herr != nil {
+		return herr.resp()
+	}
+	return jx.M{"requests": orgoMemberRequests(jx.Str(entry["org"])), "can_review": !isViewOnly(user)}
+}
+
+// orgoReviewBudgetRequest approves or rejects a member's budget request, under the
+// same checks as setting the budget directly. A budget that cannot be written
+// leaves the request pending.
+func orgoReviewBudgetRequest(c *Ctx) any {
+	body, keys, resp := ccoBody(c)
+	if resp != nil {
+		return resp
+	}
+	v := &ccoValidator{body: body}
+	rawOrg := v.str("org", nil)
+	requestID := v.str("request_id", nil)
+	decision := v.str("decision", nil)
+	if s, ok := body["decision"].(string); ok && s != "approve" && s != "reject" {
+		v.add(jx.M{"type": "literal_error", "loc": jx.L{"body", "decision"}, "msg": "Input should be 'approve' or 'reject'", "input": s})
+	}
+	var amount float64
+	if raw, ok := body["amount"]; ok && raw != nil {
+		var valid bool
+		if amount, valid = v.number("amount"); valid && (!(amount > 0) || math.IsInf(amount, 0) || !ccoMultipleOf(amount, 0.01)) {
+			v.add(jx.M{"type": "value_error", "loc": jx.L{"body", "amount"}, "msg": "Input should be a multiple of 0.01 and greater than 0", "input": raw})
+		}
+	}
+	prevent := v.boolean("prevent_further_usage", ccoBoolPtr(true))
+	comment := strings.TrimSpace(v.str("comment", ccoStrPtr("")))
+	if len([]rune(comment)) > 1000 {
+		v.add(jx.M{"type": "string_too_long", "loc": jx.L{"body", "comment"}, "msg": "String should have at most 1000 characters"})
+	}
+	v.forbidExtra(keys, "org", "request_id", "decision", "amount", "prevent_further_usage", "comment")
+	if r := v.result(); r != nil {
+		return r
+	}
+	ctx := c.R.Context()
+	user, entry, herr := orgoVerifyEditor(c, rawOrg)
+	if herr != nil {
+		return herr.resp()
+	}
+	org, enterprise := jx.Str(entry["org"]), jx.Str(entry["enterprise"])
+	if brFind(orgoMemberRequests(org), requestID) == nil {
+		return orgoCode(404, brNotFoundCode).resp()
+	}
+	target, refused := brClaimReview(requestID)
+	if refused != "" {
+		status := 409
+		if refused == brNotFoundCode {
+			status = 404
+		}
+		return orgoCode(status, refused).resp()
+	}
+	defer brReleaseReview(requestID)
+	var approvedAmount any
+	var githubResult jx.M
+	if decision == "approve" {
+		login := strings.ToLower(jx.Str(target["user_login"]))
+		if amount == 0 {
+			amount = jx.Float(target["requested_amount"])
+		}
+		if herr := orgoVerifyMember(ctx, org, login); herr != nil {
+			return herr.resp()
+		}
+		current, herr := orgoCheckedMemberBudget(ctx, entry, login, amount)
+		if herr != nil {
+			return herr.resp()
+		}
+		if _, _, herr := orgoRequireOwner(c, org); herr != nil {
+			return herr.resp()
+		}
+		status, budgetID, herr := orgoWriteMemberBudget(ctx, enterprise, login, amount, current, &prevent)
+		if herr != nil {
+			return herr.resp()
+		}
+		approvedAmount = amount
+		githubResult = jx.M{
+			"status": status, "entity_type": "enterprise", "entity_name": enterprise,
+			"budget_id": budgetID, "amount": amount, "scope": ScopeUser, "synced_at": jx.NowISO(),
+		}
+	}
+	reviewed := brRecordReview(requestID, jx.Str(user["login"]), decision == "approve", comment, approvedAmount, githubResult, nil, org)
+	if reviewed == nil {
+		return orgoCode(404, brNotFoundCode).resp()
+	}
+	return jx.M{"ok": true, "request": reviewed}
 }
 
 func orgoDashboard(c *Ctx) any {
@@ -828,28 +1050,18 @@ func orgoSaveOrgBudget(c *Ctx) any {
 		return herr.resp()
 	}
 	org, enterprise := jx.Str(entry["org"]), jx.Str(entry["enterprise"])
-	budgets, herr := orgoLiveBudgets(ctx, enterprise)
+	current, herr := orgoEditableOrgBudget(ctx, entry)
 	if herr != nil {
 		return herr.resp()
 	}
-	matches := OrgBudgets(budgets, org)
-	if len(matches) == 0 {
-		return orgoCode(403, "org_budget_missing").resp()
-	}
-	if len(matches) > 1 || !jx.Truthy(matches[0]["id"]) {
-		return orgoCode(409, "org_budget_ambiguous").resp()
-	}
 	if _, _, herr := orgoRequireOwner(c, org); herr != nil {
 		return herr.resp()
-	}
-	if !orgBudgetEditable(org) {
-		return orgoCode(403, "org_budget_admin_only").resp()
 	}
 	api := APIs.APIForEnterprise(enterprise)
 	if api == nil {
 		return orgoCode(503, "budgets_unavailable").resp()
 	}
-	budgetID := jx.Str(matches[0]["id"])
+	budgetID := jx.Str(current["id"])
 	result := api.UpdateBudget(ctx, "enterprise", enterprise, budgetID, jx.M{"budget_amount": amount})
 	if result == nil || jx.Truthy(result["error"]) {
 		return orgoCode(502, "budget_write_failed").resp()
@@ -861,7 +1073,7 @@ func orgoSaveOrgBudget(c *Ctx) any {
 	AppendAuditLog(jx.M{
 		"timestamp": jx.NowISO(), "action": "owner_set_org_budget",
 		"actor": jx.Str(user["login"]), "org": org, "enterprise": enterprise, "amount": amount,
-		"previous_amount": matches[0]["budget_amount"], "budget_id": budgetID,
+		"previous_amount": current["budget_amount"], "budget_id": budgetID,
 	})
 	return jx.M{"ok": true}
 }
@@ -905,67 +1117,16 @@ func orgoSaveUserBudget(c *Ctx) any {
 		return herr.resp()
 	}
 	org, enterprise := jx.Str(entry["org"]), jx.Str(entry["enterprise"])
-	budgets, herr := orgoLiveBudgets(ctx, enterprise)
+	current, herr := orgoCheckedMemberBudget(ctx, entry, login, amount)
 	if herr != nil {
 		return herr.resp()
-	}
-	matched := OrgBudgets(budgets, org)
-	if len(matched) == 0 {
-		return orgoCode(403, "org_budget_missing").resp()
-	}
-	limitMode := jx.Str(LoadOrgOwnerSettings()["member_budget_limit"])
-	var center jx.M
-	if limitMode == LimitOrgAndPool {
-		if center = BillingCostCenter(orgoCachedCenters(enterprise), login); center != nil {
-			latest, herr := ccoLiveCenter(ctx, enterprise, jx.Str(center["id"]))
-			if herr != nil {
-				return orgoCode(503, "pool_unverified").resp()
-			}
-			center = jx.Merge(jx.M{"name": center["name"]}, latest)
-			if jx.GetOr(center, "state", "active") != "active" {
-				center = nil
-			}
-		}
-	}
-	if limit := MemberBudgetLimit(limitMode, OrgBudgetLimit(matched), center); limit != nil && amount > limit["amount"].(float64) {
-		return orgoCode(400, "exceeds_budget_limit", "limit", limit).resp()
-	}
-	matches := ccoIndividualCreditBudgets(budgets, login)
-	if len(matches) > 1 || (len(matches) == 1 && !jx.Truthy(matches[0]["id"])) {
-		return orgoCode(409, "budget_ambiguous").resp()
 	}
 	if _, _, herr := orgoRequireOwner(c, org); herr != nil {
 		return herr.resp()
 	}
-	api := APIs.APIForEnterprise(enterprise)
-	if api == nil {
-		return orgoCode(503, "budgets_unavailable").resp()
-	}
-	fields := jx.M{"budget_amount": amount, "prevent_further_usage": prevent}
-	var result jx.M
-	if len(matches) > 0 {
-		result = api.UpdateBudget(ctx, "enterprise", enterprise, jx.Str(matches[0]["id"]), fields)
-	} else {
-		result = api.CreateBudget(ctx, "enterprise", enterprise, jx.Merge(fields, jx.M{
-			"budget_type": BudgetType, "budget_product_sku": AICreditsSKU,
-			"budget_scope": ScopeUser, "budget_entity_name": login, "user": login,
-			"consumed_amount": 0, "budget_alerting": jx.M{"will_alert": false, "alert_recipients": jx.L{}},
-		}))
-	}
-	if result == nil || jx.Truthy(result["error"]) {
-		return orgoCode(502, "budget_write_failed").resp()
-	}
-	action := "created"
-	var budgetID any
-	if len(matches) > 0 {
-		action = "updated"
-		budgetID = matches[0]["id"]
-	} else {
-		src := result
-		if b := result["budget"]; jx.Truthy(b) {
-			src = jx.Map(b)
-		}
-		budgetID = jx.Get(src, "id")
+	action, budgetID, herr := orgoWriteMemberBudget(ctx, enterprise, login, amount, current, &prevent)
+	if herr != nil {
+		return herr.resp()
 	}
 	AppendAuditLog(jx.M{
 		"timestamp": jx.NowISO(), "action": "org_owner_set_individual_budget",

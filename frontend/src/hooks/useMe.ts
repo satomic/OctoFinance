@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
+import { notifyRequestsChanged } from "./usePendingRequests";
 import type { PeriodQuery } from "../utils/period";
 import type { BudgetAuditEntry, BudgetRequestsData, MyCostCentersData, MyDashboardData } from "../types";
 
@@ -130,7 +131,9 @@ export function useBudgetRequests(status = "all") {
         }),
       });
       const json = await res.json();
-      if (json.ok) await fetchData();
+      // A refusal means someone else was faster: show the current state either way
+      await fetchData();
+      notifyRequestsChanged();
       return json;
     },
     [fetchData],
@@ -184,7 +187,10 @@ export function useBudgetRequests(status = "all") {
     async (requestId: string) => {
       const res = await fetch(`/api/budget-requests/${requestId}`, { method: "DELETE" });
       const json = await res.json();
-      if (json.ok) await fetchData();
+      if (json.ok) {
+        await fetchData();
+        notifyRequestsChanged();
+      }
       return json;
     },
     [fetchData],

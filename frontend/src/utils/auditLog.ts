@@ -37,7 +37,7 @@ const CATEGORY_BY_ACTION: Record<string, AuditCategory> = {
 export const CATEGORY_ORDER: AuditCategory[] = ["auth", "settings", "data", "costCenter", "orgOwner", "budget", "ai"];
 
 export function categoryOf(action: string): AuditCategory {
-  return CATEGORY_BY_ACTION[action] ?? (action.startsWith("budget_request_") ? "budget" : "settings");
+  return CATEGORY_BY_ACTION[action] ?? (/^budget_(request|schedule)_/.test(action) ? "budget" : "settings");
 }
 
 const str = (value: unknown) => (value === null || value === undefined ? "" : String(value));
@@ -79,7 +79,7 @@ export function describe(
     count: str(Array.isArray(entry.users) ? entry.users.length : Array.isArray(entry.usernames) ? entry.usernames.length : ""),
     tool: humanize(str(entry.tool)),
     range: range ? `${range.start ?? ""} ~ ${range.end ?? ""}` : "",
-    target: [entry.scope ? scopeLabel(str(entry.scope)) : "", str(entry.entity_name)].filter(Boolean).join(" / ") || shortId(entry.budget_id),
+    target: [entry.scope ? scopeLabel(str(entry.scope)) : "", str(entry.entity_name)].filter(Boolean).join(" / ") || str(entry.login) || shortId(entry.budget_id),
   };
   const variant = (() => {
     switch (entry.action) {
@@ -93,6 +93,7 @@ export function describe(
         return `${entry.action}_${on || entry.budget_limit === "org_budget" ? "on" : "off"}`;
       case "set_org_budget_edit_access":
       case "set_org_owner_budget_access": return `${entry.action}_${on ? "on" : "off"}`;
+      case "budget_schedule_run": return entry.result === "applied" ? entry.action : "budget_schedule_not_run";
       case "budget_request_created": return entry.request_type === "cost_center" ? "budget_request_created_cc" : "budget_request_created";
       default: return entry.action;
     }
@@ -115,6 +116,8 @@ export const KNOWN_TEMPLATES: Record<string, true> = Object.fromEntries([
   "org_owner_set_individual_budget", "update_budget", "delete_budget",
   "budget_request_created", "budget_request_created_cc", "budget_request_approved", "budget_request_rejected",
   "budget_request_amount_updated", "budget_request_github_resync", "budget_request_withdrawn", "budget_request_deleted",
+  "budget_schedule_created", "budget_schedule_updated", "budget_schedule_paused", "budget_schedule_resumed", "budget_schedule_deleted",
+  "budget_schedule_run", "budget_schedule_not_run",
   "execute_recommendation", "approve_recommendation", "reject_recommendation", "batch_remove_seats", "ai_tool_write",
 ].map((name) => [name, true]));
 
@@ -125,4 +128,4 @@ export const DETAIL_FIELDS = [
 ] as const;
 // Noise kept only in the raw JSON view.
 export const HIDDEN_FIELDS = new Set(["timestamp", "action", "actor", "api_result", "results", "result", "success", "enabled", "ai_credit_pool_enabled", "budget_limit",
-  "cost_center_id", "pat_id", "request_id", "session_id", "budget_id", "recommendation_id"]);
+  "cost_center_id", "pat_id", "request_id", "session_id", "budget_id", "schedule_id", "recommendation_id"]);

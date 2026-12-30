@@ -8,7 +8,8 @@ import { AiUsageMetricsPanel } from "./AiUsageMetricsPanel";
 import { AI_USAGE_METRICS } from "../utils/aiUsageMetrics";
 import { useOwnerFormatters } from "../hooks/useOwnerFormatters";
 import { useBudgetLimitText } from "../hooks/useBudgetLimitText";
-import type { MemberBudgetLimit, OwnerDashboardData, OwnerUserBudget } from "../types";
+import { ScheduleNotice, ScheduleTag } from "./ScheduleNotice";
+import type { BudgetSchedule, MemberBudgetLimit, OwnerDashboardData, OwnerUserBudget } from "../types";
 
 type ConsumptionMetric = "credits" | "aiCost" | "billed";
 
@@ -218,7 +219,7 @@ function LimitCell({ limit }: { limit: MemberBudgetLimit | null }) {
  * Member individual budgets table plus the confirm-and-save dialog.
  * `onSave` returns an error message, or null when GitHub accepted the budget.
  */
-export function OwnerBudgetEditor({ entries, avatars, budgetStatus, readOnlyMessage, staleNotice, canEdit, loading, scopeLabel, confirmHint, onSave, onChanged, children }: {
+export function OwnerBudgetEditor({ entries, avatars, budgetStatus, readOnlyMessage, staleNotice, canEdit, loading, scopeLabel, confirmHint, onSave, onChanged, planOf, onSchedule, children }: {
   entries: OwnerUserBudget[];
   avatars: Map<string, string | undefined>;
   budgetStatus: "live" | "unavailable";
@@ -230,6 +231,9 @@ export function OwnerBudgetEditor({ entries, avatars, budgetStatus, readOnlyMess
   confirmHint: string;
   onSave: (login: string, amount: number, hardLimit: boolean) => Promise<string | null>;
   onChanged: () => void;
+  /** The scheduled change of a member's budget, where plans are supported. */
+  planOf?: (login: string) => BudgetSchedule | undefined;
+  onSchedule?: (login: string) => void;
   children?: ReactNode;
 }) {
   const { t } = useI18n();
@@ -304,7 +308,8 @@ export function OwnerBudgetEditor({ entries, avatars, budgetStatus, readOnlyMess
           </tr></thead>
           <tbody>{entries.map((entry) => <tr key={entry.login} className="cc-table-row">
             <td className="cc-td"><div className="cc-member-info">{avatars.get(entry.login.toLowerCase()) && <img className="cc-member-avatar" src={avatars.get(entry.login.toLowerCase())} alt="" />}<strong>{entry.login}</strong></div></td>
-            <td className="cc-td cc-td-num">{entry.budgets.length ? entry.budgets.map((budget) => <div key={budget.id}>{money(budget.amount)}</div>) : t(budgetStatus === "live" ? "ccOwner.noBudget" : "ccOwner.unknown")}</td>
+            <td className="cc-td cc-td-num">{entry.budgets.length ? entry.budgets.map((budget) => <div key={budget.id}>{money(budget.amount)}</div>) : t(budgetStatus === "live" ? "ccOwner.noBudget" : "ccOwner.unknown")}
+              <ScheduleTag plan={planOf?.(entry.login)} /></td>
             <td className="cc-td cc-td-num">{entry.budgets.length ? entry.budgets.map((budget) => <div key={budget.id}>{money(budget.consumed_amount)}</div>) : t("ccOwner.unknown")}</td>
             <td className="cc-td cc-td-num">{entry.budgets.length ? entry.budgets.map((budget) => <div key={budget.id}>{money(budget.remaining_amount)}</div>) : t("ccOwner.unknown")}</td>
             {showLimits && <td className="cc-td cc-td-num"><LimitCell limit={entry.limit} /></td>}
@@ -317,6 +322,7 @@ export function OwnerBudgetEditor({ entries, avatars, budgetStatus, readOnlyMess
               setSaveError("");
               setSaved(false);
             }}>{t(entry.budgets.length ? "ccOwner.editBudget" : "ccOwner.setBudget")}</button>
+            {onSchedule && <button type="button" className="btn btn-small schedule-row-btn" disabled={!canEdit || !entry.can_edit || loading || saving || planOf?.(entry.login)?.can_edit === false} aria-label={`${t("schedule.action.schedule")}: ${entry.login}`} title={t("schedule.action.schedule")} onClick={() => onSchedule(entry.login)}>⏱</button>}
             {entry.budgets.length > 1 && <p className="cc-user-muted">{t("ccOwner.budgetAmbiguous")}</p>}</td>
           </tr>)}</tbody>
         </table></div>
@@ -361,6 +367,7 @@ export function OwnerBudgetEditor({ entries, avatars, budgetStatus, readOnlyMess
                 <span>{t("budgetReq.hardLimit")}</span>
               </label>
               <p className="pat-form-hint" id="cc-owner-budget-hint">{confirmHint}</p>
+              <ScheduleNotice plan={planOf?.(editingUser)} />
               {readOnlyMessage && <p className="cc-owner-budget-notice" role="status">{readOnlyMessage}</p>}
               {saveError && <p className="settings-error" role="alert">{saveError}</p>}
             </div>

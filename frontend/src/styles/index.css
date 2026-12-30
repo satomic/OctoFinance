@@ -4933,3 +4933,224 @@ th.th-sorted .th-sort-arrow {
   .help-anchor-flash { animation: none; }
   .help-launcher { transition: none; }
 }
+
+/* Number of open items, e.g. requests waiting for review */
+.count-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  margin-left: 6px;
+  border-radius: 9px;
+  background: #cf222e;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.org-req-filter {
+  width: fit-content;
+  margin: 12px 0;
+}
+
+.org-req-reason {
+  max-width: 260px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* Scheduled budget changes */
+.schedule-tag {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.schedule-tag-failed {
+  color: var(--danger);
+}
+
+.schedule-row-btn {
+  margin-left: 6px;
+}
+
+.schedule-intro {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+.schedule-intro .btn {
+  flex-shrink: 0;
+}
+
+.schedule-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.schedule-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-primary);
+  font-size: 13px;
+}
+
+.schedule-card p {
+  margin: 0;
+}
+
+.schedule-card header,
+.schedule-card footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.schedule-card header strong {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.schedule-card footer {
+  justify-content: space-between;
+}
+
+.schedule-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.schedule-timeline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.schedule-timeline li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-secondary);
+}
+
+.schedule-timeline li span {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.schedule-timeline .schedule-timeline-next {
+  border-color: var(--accent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.schedule-modal {
+  width: 640px;
+  outline: none;
+}
+
+/* The body scrolls instead of squeezing its rows */
+.schedule-modal .settings-modal-body > * {
+  flex-shrink: 0;
+}
+
+.schedule-modal .budget-req-field + .budget-req-field {
+  margin-top: 0;
+}
+
+.schedule-modal .cc-native-select {
+  padding-right: 28px;
+  background: var(--bg-primary) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%238b949e'/%3E%3C/svg%3E") no-repeat right 10px center;
+}
+
+.schedule-repeat {
+  width: fit-content;
+}
+
+.schedule-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.schedule-steps li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.schedule-steps input,
+.schedule-steps select {
+  width: auto;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font: inherit;
+}
+
+.schedule-amount {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.schedule-steps .schedule-amount input {
+  width: 110px;
+}
+
+.schedule-add {
+  align-self: flex-start;
+}
+
+.schedule-preview {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-primary);
+}
+
+.schedule-preview ul {
+  display: grid;
+  gap: 4px;
+  min-height: 60px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.schedule-preview li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  font-variant-numeric: tabular-nums;
+}

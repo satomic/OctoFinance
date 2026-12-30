@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "../contexts/I18nContext";
 import { useUIState } from "../contexts/UIStateContext";
 import { MyDashboard } from "./MyDashboard";
@@ -7,7 +7,9 @@ import { PeriodToggle } from "./PeriodToggle";
 import { SourceCodeLink } from "./SourceCodeLink";
 import { UserMenu } from "./UserMenu";
 import { OwnerCostCenterDashboard } from "./OwnerCostCenterDashboard";
-import { OwnerOrgDashboard } from "./OwnerOrgDashboard";
+import { OwnerOrgDashboard, type OrgTab } from "./OwnerOrgDashboard";
+import { CountBadge } from "./CountBadge";
+import { useRequestPolling } from "../hooks/usePendingRequests";
 import { HelpAssistant } from "./HelpAssistant";
 import { flashAnchor, useNavigationHandler } from "../help/helpNavigation";
 import type { PeriodQuery } from "../utils/period";
@@ -38,35 +40,35 @@ export function UserPortal({ user, version, update, onLogout }: Props) {
   const [tab, setTab] = useState<"usage" | "budget">("usage");
   const [ownedCenters, setOwnedCenters] = useState<OwnedCostCenter[]>([]);
   const [ownedOrgs, setOwnedOrgs] = useState<OwnedOrg[]>([]);
+  const [pendingRequests, setPendingRequests] = useState(0);
   const [selectedRole, setSelectedRole] = useState("");
+  const [orgTab, setOrgTab] = useState<OrgTab>("usage");
   const [rolesError, setRolesError] = useState(false);
   const [rolesLoaded, setRolesLoaded] = useState(false);
 
-  useEffect(() => {
-    let disposed = false;
-    const loadList = async <T,>(url: string, key: string): Promise<T[]> => {
+  const latestLoad = useRef(0);
+  useEffect(() => () => { latestLoad.current = -1; }, []);
+  const loadRoles = useCallback(async () => {
+    const load = ++latestLoad.current;
+    const loadJson = async <T,>(url: string): Promise<T> => {
       const response = await fetch(url);
       // Signed out by an administrator or a new password
       if (response.status === 401) onLogout();
       if (!response.ok) throw new Error("Unable to load roles");
-      return (await response.json())[key];
+      return response.json();
     };
-    const loadRoles = async () => {
-      const [centers, orgs] = await Promise.allSettled([
-        loadList<OwnedCostCenter>("/api/me/owned-cost-centers", "cost_centers"),
-        loadList<OwnedOrg>("/api/me/owned-orgs", "orgs"),
-      ]);
-      if (disposed) return;
-      setOwnedCenters(centers.status === "fulfilled" ? centers.value : []);
-      setOwnedOrgs(orgs.status === "fulfilled" ? orgs.value : []);
-      setRolesLoaded(true);
-      setRolesError(centers.status === "rejected" || orgs.status === "rejected");
-    };
-    loadRoles();
-    window.addEventListener("focus", loadRoles);
-    const timer = window.setInterval(loadRoles, 60000);
-    return () => { disposed = true; window.removeEventListener("focus", loadRoles); window.clearInterval(timer); };
-  }, [user.login, onLogout]);
+    const [centers, orgs] = await Promise.allSettled([
+      loadJson<{ cost_centers: OwnedCostCenter[] }>("/api/me/owned-cost-centers"),
+      loadJson<{ orgs: OwnedOrg[]; pending_requests: number }>("/api/me/owned-orgs"),
+    ]);
+    if (load !== latestLoad.current) return;
+    setOwnedCenters(centers.status === "fulfilled" ? centers.value.cost_centers : []);
+    setOwnedOrgs(orgs.status === "fulfilled" ? orgs.value.orgs : []);
+    setPendingRequests(orgs.status === "fulfilled" ? orgs.value.pending_requests : 0);
+    setRolesLoaded(true);
+    setRolesError(centers.status === "rejected" || orgs.status === "rejected");
+  }, [onLogout]);
+  useRequestPolling(loadRoles);
 
   const centerRole = (center: OwnedCostCenter) => JSON.stringify(["cost_center", center.enterprise, center.id]);
   const orgRole = (org: OwnedOrg) => JSON.stringify(["org", org.org]);
@@ -76,7 +78,21 @@ export function UserPortal({ user, version, update, onLogout }: Props) {
   const selectedOrg = ownedOrgs.find((org) => orgRole(org) === activeRole);
   const centerLabel = isAccount ? t("csvDash.costCenter") : t("ccOwner.owner");
   const orgLabel = isAccount ? t("orgOwnerAdmin.colOrg") : t("orgOwner.owner");
+  const orgCount = ownedOrgs.length;
   const roleCount = ownedCenters.length + ownedOrgs.length;
+
+  const selectRole = (role: string) => {
+    setSelectedRole(role);
+    setOrgTab("usage");
+  };
+  // Opens the requests of an organization that has some, starting with the one on screen.
+  const openRequests = () => {
+    const org = [...(selectedOrg ? [selectedOrg] : []), ...ownedOrgs].find((entry) => entry.pending_requests > 0) ?? selectedOrg ?? ownedOrgs[0];
+    setSelectedRole(orgRole(org));
+    setOrgTab("requests");
+  };
+  const requestsRef = useRef(openRequests);
+  useEffect(() => { requestsRef.current = openRequests; });
 
   // Links from the help assistant (and #/... URL hashes)
   useNavigationHandler(useCallback((path: string[]) => {
@@ -86,6 +102,12 @@ export function UserPortal({ user, version, update, onLogout }: Props) {
       setSelectedRole("");
       setTab(item);
       flashAnchor(`me/${item}`);
+      return true;
+    }
+    if (section === "me" && item === "approvals") {
+      if (orgCount === 0) return false;
+      requestsRef.current();
+      flashAnchor("me/approvals");
       return true;
     }
     if (section === "me" && item === "role") {
@@ -98,7 +120,7 @@ export function UserPortal({ user, version, update, onLogout }: Props) {
       return true;
     }
     return false;
-  }, [roleCount, isAccount]));
+  }, [roleCount, orgCount, isAccount]));
 
   const helpPage = selectedCenter
     ? `Cost center owner view: ${selectedCenter.name} (${selectedCenter.enterprise})`
@@ -121,16 +143,20 @@ export function UserPortal({ user, version, update, onLogout }: Props) {
             data-help-anchor="me/role"
             aria-label={t("ccOwner.switchRole")}
             value={activeRole}
-            onChange={(event) => setSelectedRole(event.target.value)}
+            onChange={(event) => selectRole(event.target.value)}
           >
             {!isAccount && <option value="">{t("ccOwner.personal")}</option>}
             {ownedCenters.length > 0 && <optgroup label={centerLabel}>
               {ownedCenters.map((center) => <option key={centerRole(center)} value={centerRole(center)}>{centerLabel}: {center.name} ({center.enterprise})</option>)}
             </optgroup>}
             {ownedOrgs.length > 0 && <optgroup label={orgLabel}>
-              {ownedOrgs.map((org) => <option key={orgRole(org)} value={orgRole(org)}>{orgLabel}: {org.org} ({org.enterprise})</option>)}
+              {ownedOrgs.map((org) => <option key={orgRole(org)} value={orgRole(org)}>{orgLabel}: {org.org} ({org.enterprise}){org.pending_requests > 0 && ` · ${t("orgReq.pendingCount").replace("{count}", String(org.pending_requests))}`}</option>)}
             </optgroup>}
           </select>}
+          {orgCount > 0 && <button type="button" className="btn btn-small" data-help-anchor="me/approvals" onClick={openRequests}>
+            {t("orgReq.review")}
+            <CountBadge count={pendingRequests} label={t("budgetReq.kpiPending")} />
+          </button>}
           <PeriodToggle
             value={periodMode}
             onChange={(v) => ui.patch({ periodMode: v, portalRange: null })}
@@ -176,7 +202,7 @@ export function UserPortal({ user, version, update, onLogout }: Props) {
           <div className="unified-dashboard">
             {rolesError && <p className="settings-error" role="alert">{t("ccOwner.loadFailed")}</p>}
             {selectedCenter ? <OwnerCostCenterDashboard key={activeRole} center={selectedCenter} centers={ownedCenters} period={period} isAccount={isAccount} />
-              : selectedOrg ? <OwnerOrgDashboard key={activeRole} org={selectedOrg} orgs={ownedOrgs} period={period} isAccount={isAccount} />
+              : selectedOrg ? <OwnerOrgDashboard key={activeRole} org={selectedOrg} orgs={ownedOrgs} period={period} isAccount={isAccount} tab={orgTab} onTabChange={setOrgTab} />
               : isAccount ? rolesLoaded && !rolesError && <div className="dashboard-empty">{t("budgetManager.noScopes")}</div>
               : tab === "usage" ? <MyDashboard period={period} /> : <BudgetRequestPanel />}
           </div>

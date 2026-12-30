@@ -1,11 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "../contexts/I18nContext";
-import type { Budget } from "../types";
+import { ScheduleNotice } from "./ScheduleNotice";
+import type { Budget, BudgetSchedule } from "../types";
 
 /* ---------- "⋮" row action menu ---------- */
-export function BudgetRowMenu({ budget, onEdit, onDelete }: {
+export function BudgetRowMenu({ budget, onEdit, onSchedule, onDelete }: {
   budget: Budget;
   onEdit: (budget: Budget) => void;
+  onSchedule: (budget: Budget) => void;
   onDelete: (budget: Budget) => void;
 }) {
   const { t } = useI18n();
@@ -73,6 +75,9 @@ export function BudgetRowMenu({ budget, onEdit, onDelete }: {
           <button type="button" role="menuitem" className="row-menu-item" onClick={() => choose(onEdit)}>
             ✎ {t("budgetsDash.edit")}
           </button>
+          <button type="button" role="menuitem" className="row-menu-item" onClick={() => choose(onSchedule)}>
+            ⏱ {t("schedule.action.schedule")}
+          </button>
           <button type="button" role="menuitem" className="row-menu-item row-menu-item-danger" onClick={() => choose(onDelete)}>
             🗑 {t("budgetsDash.delete")}
           </button>
@@ -132,9 +137,10 @@ function Modal({ title, busy, onClose, children }: {
 }
 
 /* ---------- Edit modal ---------- */
-export function BudgetEditModal({ enterprise, budget, scopeLabel, onClose, onSaved }: {
+export function BudgetEditModal({ enterprise, budget, plan, scopeLabel, onClose, onSaved }: {
   enterprise: string;
   budget: Budget;
+  plan: BudgetSchedule | undefined;
   scopeLabel: (s: string) => string;
   onClose: () => void;
   onSaved: () => void;
@@ -191,6 +197,7 @@ export function BudgetEditModal({ enterprise, budget, scopeLabel, onClose, onSav
             </label>
           )}
           <p className="pat-form-hint">{t("budgetsDash.githubNote")}</p>
+          <ScheduleNotice plan={plan} />
           {error && <p className="settings-error" role="alert">{error}</p>}
         </div>
         <div className="cc-owner-budget-footer">

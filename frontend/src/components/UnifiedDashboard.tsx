@@ -10,11 +10,13 @@ import { BudgetsDashboard } from "./BudgetsDashboard";
 import { BudgetRequestsAdmin } from "./BudgetRequestsAdmin";
 import { OrgOwnersDashboard } from "./OrgOwnersDashboard";
 import { AuditLogDashboard } from "./AuditLogDashboard";
+import { CountBadge } from "./CountBadge";
 interface Props {
   refreshKey: number;
+  pendingRequests: number;
 }
 
-export function UnifiedDashboard({ refreshKey }: Props) {
+export function UnifiedDashboard({ refreshKey, pendingRequests }: Props) {
   const { t } = useI18n();
   const ui = useUIState();
   const tab = ui.dashboardTab ?? "metrics";
@@ -89,6 +91,7 @@ export function UnifiedDashboard({ refreshKey }: Props) {
             onClick={() => setTab("requests")}
           >
             {t("budgetReq.tab")}
+            <CountBadge count={pendingRequests} label={t("budgetReq.kpiPending")} />
           </button>
           <button
             className={`btn btn-small btn-toggle ${tab === "orgowners" ? "btn-toggle-active" : ""}`}

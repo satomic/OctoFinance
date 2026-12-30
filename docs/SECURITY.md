@@ -1,6 +1,6 @@
 # OctoFinance — Responsible AI & Security
 
-> Applies to **v2.4.2**.
+> Applies to **v2.5.0**.
 
 ## Responsible AI (RAI) Notes
 
@@ -131,6 +131,25 @@ by default). Because this budget can be the ceiling of member budgets, the switc
 also lets its holders raise that ceiling. Only the amount is accepted; the budget
 is looked up on the server, and the role, the switch and the budget are checked on
 every write. Each change is audited with the previous amount.
+
+Budget requests are visible to an enabled org owner or budget manager account only
+when the requester is a synced member of one of their organizations, and only
+budget requests, not cost center moves. An approval passes the same live checks
+and limit as a direct budget write. A request is reserved while it is decided, so
+two reviewers cannot both write a budget, and a decided request is refused.
+
+### Scheduled Budget Changes
+
+Plans in `data/budget_schedules.json` run on the server with the configured PATs,
+without a signed-in user. Each plan stores whose rights it uses: an administrator,
+or an org owner or budget manager account acting for one organization. For the
+latter, the amounts are checked when the plan is saved, and before every increase
+the assignment, *Can edit* access or live GitHub `admin` role, the member's live
+membership and the budget limit are checked again; otherwise the step is skipped.
+Lowering a budget and restoring its original amount need no check, so losing the
+role never leaves a raised budget in place. Owners cannot change plans made by an
+administrator or for another organization. Creating, changing, pausing and deleting
+a plan and each run are audited.
 
 ### Budget Manager Accounts
 

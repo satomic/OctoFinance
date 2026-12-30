@@ -8,3 +8,5 @@ sse-starlette>=2.2.0
 pydantic>=2.0
 python-multipart
 mcp>=1.0.0
+# Time zones for scheduled budget changes on systems without a zone database
+tzdata

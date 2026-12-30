@@ -1,12 +1,14 @@
 import { useState, type FormEvent } from "react";
 import { useI18n } from "../contexts/I18nContext";
 import { useOwnerFormatters } from "../hooks/useOwnerFormatters";
-import type { OwnerOrgBudget } from "../types";
+import { ScheduleNotice } from "./ScheduleNotice";
+import type { BudgetSchedule, OwnerOrgBudget } from "../types";
 
 /** Changes the amount of the organization budget. `onSave` returns an error message, or null when GitHub accepted it. */
-export function OrgBudgetDialog({ org, budget, onClose, onSave }: {
+export function OrgBudgetDialog({ org, budget, plan, onClose, onSave }: {
   org: string;
   budget: OwnerOrgBudget;
+  plan: BudgetSchedule | undefined;
   onClose: () => void;
   onSave: (amount: number) => Promise<string | null>;
 }) {
@@ -51,6 +53,7 @@ export function OrgBudgetDialog({ org, budget, onClose, onSave }: {
               <input type="number" min="0" step="0.01" required value={amount} disabled={saving} autoFocus onChange={(event) => setAmount(event.target.value)} />
             </label>
             <p className="pat-form-hint">{t("orgOwner.orgBudgetHint")}</p>
+            <ScheduleNotice plan={plan} />
             {belowConsumed && <p className="cc-owner-budget-notice" role="status">{t("orgOwner.orgBudgetBelowConsumed")}</p>}
             {error && <p className="settings-error" role="alert">{error}</p>}
           </div>

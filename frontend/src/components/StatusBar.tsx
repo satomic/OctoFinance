@@ -7,6 +7,7 @@ import { PeriodToggle } from "./PeriodToggle";
 import { SourceCodeLink } from "./SourceCodeLink";
 import { UserMenu } from "./UserMenu";
 import { isDemoMode } from "../demo/demoMode";
+import { CountBadge } from "./CountBadge";
 import type { AuthUser, UpdateInfo, CsvFetchJob } from "../types";
 
 interface Props {
@@ -22,9 +23,11 @@ interface Props {
   onSettingsOpenChange: (open: boolean) => void;
   /** bumped when a sync completes, so the connection / org count is re-read */
   refreshKey?: number;
+  /** Requests waiting for review, shown on the Dashboard button. */
+  pendingRequests?: number;
 }
 
-export function StatusBar({ consoleOpen, onToggleConsole, onPATChange, syncing = false, currentView, onViewChange, onLogout, user, settingsOpen, onSettingsOpenChange: setSettingsOpen, refreshKey = 0 }: Props) {
+export function StatusBar({ consoleOpen, onToggleConsole, onPATChange, syncing = false, currentView, onViewChange, onLogout, user, settingsOpen, onSettingsOpenChange: setSettingsOpen, refreshKey = 0, pendingRequests = 0 }: Props) {
   const { sync } = useSync();
   const { t } = useI18n();
   const ui = useUIState();
@@ -189,6 +192,7 @@ export function StatusBar({ consoleOpen, onToggleConsole, onPATChange, syncing =
             onClick={() => onViewChange("dashboard")}
           >
             {t("nav.dashboard")}
+            <CountBadge count={pendingRequests} label={t("budgetReq.kpiPending")} />
           </button>
         </div>
         <button

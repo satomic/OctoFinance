@@ -9,7 +9,9 @@ Regular (non-admin) GitHub SSO users can submit two kinds of request:
                     user to belong to at most one, so this is a single choice.
 
 Administrators review them and may approve (amending the amount where relevant)
-or reject. Approving applies the change against the real GitHub API.
+or reject. Approving applies the change against the real GitHub API. Budget
+requests can also be reviewed by whoever manages the budgets of an organization
+the requester belongs to (``routers/org_owner.py``).
 
 All data is persisted as JSON in ``data/budget_requests.json``.
 """
@@ -19,6 +21,7 @@ from __future__ import annotations
 import json
 import threading
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Query, Request
@@ -77,6 +80,83 @@ def _save(requests: list[dict]) -> None:
 def load_requests_for(login: str) -> list[dict]:
     """All requests submitted by a given user (newest first)."""
     return [r for r in _load() if r.get("user_login", "").lower() == login.lower()]
+
+
+def member_budget_requests(members: set[str]) -> list[dict]:
+    """Budget requests submitted by any of these lowercase logins (newest first)."""
+    matches = [
+        r for r in _load()
+        if r.get("request_type", TYPE_BUDGET) == TYPE_BUDGET and r.get("user_login", "").lower() in members
+    ]
+    return sorted(matches, key=lambda r: r.get("created_at", ""), reverse=True)
+
+
+class ReviewRefused(Exception):
+    """A request that cannot be reviewed now; ``code`` is request_not_found or request_reviewed."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+_in_review: set[str] = set()
+
+
+@contextmanager
+def review_claim(request_id: str):
+    """Reserve a pending request, so two reviewers cannot both write a budget for it."""
+    with _lock:
+        target = next((r for r in _load() if r.get("id") == request_id), None)
+        if target is None:
+            raise ReviewRefused("request_not_found")
+        if target.get("status") != STATUS_PENDING or request_id in _in_review:
+            raise ReviewRefused("request_reviewed")
+        _in_review.add(request_id)
+    try:
+        yield target
+    finally:
+        with _lock:
+            _in_review.discard(request_id)
+
+
+def record_review(request_id: str, reviewer: str, approved: bool, comment: str, *, amount: float | None = None,
+                  github_result: dict | None = None, cost_center_result: dict | None = None, org: str = "") -> dict:
+    """Store a decision. ``org`` is set when the reviewer acted for that organization."""
+    with _lock:
+        requests = _load()
+        target = next((r for r in requests if r.get("id") == request_id), None)
+        if target is None:
+            raise ReviewRefused("request_not_found")
+
+        target["status"] = STATUS_APPROVED if approved else STATUS_REJECTED
+        if not approved:
+            target["approved_amount"] = None
+        elif target.get("request_type", TYPE_BUDGET) == TYPE_COST_CENTER:
+            target["cost_center_result"] = cost_center_result
+        else:
+            target["approved_amount"] = amount
+            target["github_budget"] = github_result
+
+        applied = github_result or cost_center_result or {}
+        target["reviewed_by"] = reviewer
+        target["reviewed_at"] = _now()
+        target["review_comment"] = comment
+        target["updated_at"] = _now()
+        event = {
+            "action": target["status"],
+            "by": reviewer,
+            "at": _now(),
+            "amount": target.get("approved_amount"),
+            "comment": comment,
+            "github_budget_status": applied.get("status"),
+            "github_budget_error": applied.get("error"),
+        }
+        if org:
+            event["org"] = org
+        target.setdefault("history", []).append(event)
+        _save(requests)
+    _audit(target)
+    return target
 
 
 # ---------------------------------------------------------------------------
@@ -248,7 +328,7 @@ async def create_budget_request(payload: CreateBudgetRequest, request: Request):
 
 @router.post("/budget-requests/review")
 async def review_budget_request(payload: ReviewBudgetRequest, request: Request):
-    """Approve or reject a request. Admins only.
+    """Approve or reject a pending request. Admins only.
 
     Approving provisions a **real** GitHub `user`-scope AI-credit budget for the
     requester (created, or updated when one already exists), so the approved
@@ -264,79 +344,50 @@ async def review_budget_request(payload: ReviewBudgetRequest, request: Request):
     if decision not in {"approve", "reject"}:
         return {"error": "decision must be 'approve' or 'reject'"}
 
-    # Locate the request first (outside the write lock, GitHub calls are slow)
-    target = next((r for r in _load() if r.get("id") == payload.request_id), None)
-    if target is None:
-        return JSONResponse(status_code=404, content={"error": "Request not found"})
+    try:
+        with review_claim(payload.request_id) as target:
+            request_type = target.get("request_type", TYPE_BUDGET)
+            github_result: dict | None = None
+            cost_center_result: dict | None = None
+            approved_amount: float | None = None
 
-    github_result: dict | None = None
-    cost_center_result: dict | None = None
-    approved_amount: float | None = None
-    request_type = target.get("request_type", TYPE_BUDGET)
+            if decision == "approve" and request_type == TYPE_COST_CENTER:
+                if payload.apply_to_github:
+                    cost_center_result = await apply_membership_change(
+                        target.get("user_login", ""),
+                        target.get("cost_center_id", "") or "",
+                    )
+                else:
+                    cost_center_result = {
+                        "status": "skipped", "added": [], "removed": [], "errors": [],
+                        "reason": "apply_to_github=false", "synced_at": _now(),
+                    }
+            elif decision == "approve":
+                amount = payload.approved_amount
+                if amount is None:
+                    amount = float(target.get("requested_amount") or 0)
+                if float(amount) < 0:
+                    return {"error": "Approved amount cannot be negative"}
+                approved_amount = round(float(amount), 2)
 
-    if decision == "approve":
-        if request_type == TYPE_COST_CENTER:
-            if payload.apply_to_github:
-                cost_center_result = await apply_membership_change(
-                    target.get("user_login", ""),
-                    target.get("cost_center_id", "") or "",
-                )
-            else:
-                cost_center_result = {
-                    "status": "skipped", "added": [], "removed": [], "errors": [],
-                    "reason": "apply_to_github=false", "synced_at": _now(),
-                }
-        else:
-            amount = payload.approved_amount
-            if amount is None:
-                amount = float(target.get("requested_amount") or 0)
-            if float(amount) < 0:
-                return {"error": "Approved amount cannot be negative"}
-            approved_amount = round(float(amount), 2)
+                if payload.apply_to_github:
+                    github_result = await provision_user_budget(
+                        target.get("user_login", ""),
+                        approved_amount,
+                        preferred_org=target.get("org", ""),
+                        prevent_further_usage=payload.prevent_further_usage,
+                    )
+                else:
+                    github_result = {"status": "skipped", "reason": "apply_to_github=false", "synced_at": _now()}
 
-            if payload.apply_to_github:
-                github_result = await provision_user_budget(
-                    target.get("user_login", ""),
-                    approved_amount,
-                    preferred_org=target.get("org", ""),
-                    prevent_further_usage=payload.prevent_further_usage,
-                )
-            else:
-                github_result = {"status": "skipped", "reason": "apply_to_github=false", "synced_at": _now()}
-
-    with _lock:
-        requests = _load()
-        target = next((r for r in requests if r.get("id") == payload.request_id), None)
-        if target is None:
+            target = record_review(
+                payload.request_id, user.get("login", ""), decision == "approve", payload.comment.strip(),
+                amount=approved_amount, github_result=github_result, cost_center_result=cost_center_result,
+            )
+    except ReviewRefused as refused:
+        if refused.code == "request_not_found":
             return JSONResponse(status_code=404, content={"error": "Request not found"})
-
-        if decision == "approve":
-            target["status"] = STATUS_APPROVED
-            if request_type == TYPE_COST_CENTER:
-                target["cost_center_result"] = cost_center_result
-            else:
-                target["approved_amount"] = approved_amount
-                target["github_budget"] = github_result
-        else:
-            target["status"] = STATUS_REJECTED
-            target["approved_amount"] = None
-
-        applied = github_result or cost_center_result or {}
-        target["reviewed_by"] = user.get("login", "")
-        target["reviewed_at"] = _now()
-        target["review_comment"] = payload.comment.strip()
-        target["updated_at"] = _now()
-        target.setdefault("history", []).append({
-            "action": STATUS_APPROVED if decision == "approve" else STATUS_REJECTED,
-            "by": user.get("login", ""),
-            "at": _now(),
-            "amount": target.get("approved_amount"),
-            "comment": payload.comment.strip(),
-            "github_budget_status": applied.get("status"),
-            "github_budget_error": applied.get("error"),
-        })
-        _save(requests)
-    _audit(target)
+        return JSONResponse(status_code=409, content={"error": "This request was already reviewed by someone else."})
 
     if github_result and github_result.get("status") == "failed":
         return {
@@ -557,4 +608,5 @@ def _audit(target: dict) -> None:
         user_login=target.get("user_login", ""), amount=event.get("amount"),
         cost_center_plan=target.get("cost_center_plan"), comment=event.get("comment") or None,
         github_status=event.get("github_budget_status"), github_error=event.get("github_budget_error"),
+        **({"org": event["org"]} if event.get("org") else {}),
     )
